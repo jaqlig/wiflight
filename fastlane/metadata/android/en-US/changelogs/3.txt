@@ -1,0 +1,4 @@
+- Added a Quick Settings tile to toggle WiFlight automation from the notification shade.
+- Fixed automation edge cases around self-triggered airplane-mode changes, Wi-Fi network tracking, failure notifications, and force-stop recovery.
+- Moved assistant recovery journal writes off the main thread and cleaned up timed-out Shizuku permission grants.
+- Extracted UI and notification strings into resources for localization.

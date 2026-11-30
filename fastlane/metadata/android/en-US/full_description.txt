@@ -1,0 +1,14 @@
+Automatically enable airplane mode when connected to Wi-Fi and restore cellular connectivity when Wi-Fi is unavailable. Designed for devices with Wi-Fi calling, helping improve battery life especially where cellular reception is weak.
+
+Requires Android 14 or newer and a one-time WRITE_SECURE_SETTINGS permission grant via Shizuku or ADB. No ads, analytics, or internet permission.
+
+Features:
+- Enables airplane mode after a configurable delay (1–30 seconds, default 3 seconds) on Wi-Fi with optional internet validation.
+- Restores cellular automatically when Wi-Fi disconnects or loses internet validation, only if WiFlight enabled airplane mode.
+- Respects manual airplane-mode changes until the next Wi-Fi change, or optionally pauses automation instead.
+- Includes a Quick Settings tile to toggle automation from the notification shade.
+- Optional foreground status notification with a Pause shortcut.
+- Optionally hides the airplane-mode status-bar icon using the same permission.
+
+How it works:
+WiFlight listens to Android's network callbacks instead of polling. Airplane-mode switching uses Android's assistant mechanism by temporarily activating its minimal assistant service, requesting the switch, and immediately restoring your previous assistant. It never records audio or requests screenshots. Shizuku is only needed as an optional one-time setup helper.
