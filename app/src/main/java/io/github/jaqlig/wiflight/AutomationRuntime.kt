@@ -15,5 +15,6 @@ object AutomationRuntime {
                 app.store.status("Paused")
             }
         }
+        FlightTileService.requestUpdate(context)
     }
 }

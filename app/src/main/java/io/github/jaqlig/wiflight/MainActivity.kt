@@ -51,6 +51,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -66,8 +67,9 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         val app = application as FlightApplication
-        // Reopening after force-stop must actually resume the saved enabled rule.
-        if (app.store.state.value.enabled) {
+        val state = app.store.state.value
+        // Reopening after force-stop must resume active monitoring, owned cleanup, or assistant recovery.
+        if (monitoringMode(state.enabled, state.owned, app.controller.needsRecovery()) == MonitoringMode.FOREGROUND) {
             runCatching { AutomationRuntime.update(this) }.onFailure {
                 app.store.enabled(false)
                 app.store.status("Unable to resume monitoring")
@@ -125,7 +127,7 @@ private fun FlightScreen(app: FlightApplication, activity: MainActivity) {
             .onSuccess { airplaneIconHidden = it; iconSettingError = null }
             .onFailure {
                 airplaneIconHidden = null
-                iconSettingError = it.message ?: "Unable to read the status-bar icon setting."
+                iconSettingError = it.message ?: activity.getString(R.string.error_icon_read)
             }
     }
 
@@ -199,7 +201,7 @@ private fun FlightScreen(app: FlightApplication, activity: MainActivity) {
         app.scope.launch {
             runCatching { app.controller.setEnabled(enabled) }
                 .onFailure {
-                    error = it.message ?: "Airplane-mode command failed"
+                    error = it.message ?: activity.getString(R.string.error_airplane_command)
                     app.store.log("Manual test failed: $error")
                 }
             refresh()
@@ -222,8 +224,8 @@ private fun FlightScreen(app: FlightApplication, activity: MainActivity) {
         ) {
             item("header") {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("WiFlight", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-                    Text("Wi-Fi in. Cellular out.", style = MaterialTheme.typography.titleMedium,
+                    Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.tagline), style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.primary)
                 }
             }
@@ -231,8 +233,8 @@ private fun FlightScreen(app: FlightApplication, activity: MainActivity) {
                 Section {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Column(Modifier.weight(1f)) {
-                            Text("Automation", style = MaterialTheme.typography.titleLarge)
-                            Text(if (busy) "Applying change…" else state.status, style = MaterialTheme.typography.bodyMedium)
+                            Text(stringResource(R.string.section_automation), style = MaterialTheme.typography.titleLarge)
+                            Text(if (busy) stringResource(R.string.status_applying) else state.status, style = MaterialTheme.typography.bodyMedium)
                         }
                         Switch(checked = state.enabled, enabled = !busy && !shizuku.granting && (state.enabled ||
                             (permission && !recovery)), onCheckedChange = { enabled ->
@@ -248,123 +250,135 @@ private fun FlightScreen(app: FlightApplication, activity: MainActivity) {
                         })
                     }
                     HorizontalDivider()
-                    Text("Wi-Fi: ${if (wifi.connected) "connected" else "disconnected"}")
-                    if (wifi.connected) Text("Internet: ${if (wifi.validated) "validated" else "not validated"}")
-                    Text("Airplane mode: ${if (airplane) "on" else "off"}")
-                    Text(if (state.owned && state.enabled && state.requireValidatedInternet) "App will restore cellular if Wi-Fi disconnects or loses internet validation."
-                        else if (state.owned && state.enabled) "App will restore cellular when Wi-Fi disconnects."
-                        else if (state.owned) "Airplane mode was enabled by this app. Use Disable to restore cellular."
-                        else "Manual airplane mode is left under your control.", style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(if (wifi.connected) R.string.label_wifi_connected else R.string.label_wifi_disconnected))
+                    if (wifi.connected) Text(stringResource(if (wifi.validated) R.string.label_internet_validated else R.string.label_internet_not_validated))
+                    Text(stringResource(if (airplane) R.string.label_airplane_on else R.string.label_airplane_off))
+                    Text(
+                        stringResource(
+                            when {
+                                state.owned && state.enabled && state.requireValidatedInternet -> R.string.ownership_restore_validated
+                                state.owned && state.enabled -> R.string.ownership_restore_disconnect
+                                state.owned -> R.string.ownership_paused_owned
+                                else -> R.string.ownership_manual
+                            },
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
             }
             error?.let { message -> item("error") { Text(message, color = MaterialTheme.colorScheme.error) } }
             if (recovery) item("recovery") {
                 Section {
-                    Text("Restore your assistant", style = MaterialTheme.typography.titleLarge)
-                    Text("An interrupted operation left a recovery record. Restore the saved assistant before resuming.")
+                    Text(stringResource(R.string.section_recovery), style = MaterialTheme.typography.titleLarge)
+                    Text(stringResource(R.string.recovery_description))
                     Button(enabled = permission && !busy, onClick = {
                         scope.launch {
                             runCatching { app.controller.recover() }.onFailure { error = it.message }
                             refresh()
                         }
-                    }) { Text("Recover assistant") }
+                    }) { Text(stringResource(R.string.action_recover_assistant)) }
                 }
             }
             item("permission") {
                 Section {
-                    Text("1 · Allow airplane-mode control", style = MaterialTheme.typography.titleLarge)
+                    Text(stringResource(R.string.section_permission), style = MaterialTheme.typography.titleLarge)
                     if (permission) {
-                        Text("Android permission granted. No computer or running Shizuku service is needed for automation.")
+                        Text(stringResource(R.string.permission_granted))
                     } else {
-                        Text("Use Shizuku to grant the permission on this device, without a computer or console.")
-                        Text(if (shizuku.available) "Shizuku is running." else "Install and start Shizuku first. Then return here.",
-                            style = MaterialTheme.typography.bodyMedium)
+                        Text(stringResource(R.string.permission_shizuku_intro))
+                        Text(
+                            stringResource(if (shizuku.available) R.string.permission_shizuku_running else R.string.permission_shizuku_missing),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
                         Button(enabled = !busy && !shizuku.granting, onClick = { permissionSetup?.request() }) {
-                            Text(if (shizuku.granting) "Granting…" else "Grant with Shizuku")
+                            Text(stringResource(if (shizuku.granting) R.string.action_granting else R.string.action_grant_shizuku))
                         }
                         TextButton(enabled = !shizuku.granting, onClick = {
                             val intent = activity.packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
                                 ?: Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/guide/setup/"))
-                            runCatching { activity.startActivity(intent) }.onFailure { error = "No app can open Shizuku or its setup guide." }
-                        }) { Text("Open Shizuku / setup guide") }
-                        Text("Alternatively, connect to a computer with ADB and run:", style = MaterialTheme.typography.bodySmall)
+                            runCatching { activity.startActivity(intent) }.onFailure {
+                                error = activity.getString(R.string.error_open_shizuku)
+                            }
+                        }) { Text(stringResource(R.string.action_open_shizuku)) }
+                        Text(stringResource(R.string.permission_adb_intro), style = MaterialTheme.typography.bodySmall)
                         SelectionContainer {
                             Text(ADB_COMMAND, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(onClick = {
                                 activity.getSystemService(ClipboardManager::class.java)
-                                    .setPrimaryClip(ClipData.newPlainText("ADB permission command", ADB_COMMAND))
-                            }) { Text("Copy") }
-                            TextButton(onClick = { refresh() }) { Text("Check permission") }
+                                    .setPrimaryClip(ClipData.newPlainText(activity.getString(R.string.clipboard_adb_label), ADB_COMMAND))
+                            }) { Text(stringResource(R.string.action_copy)) }
+                            TextButton(onClick = { refresh() }) { Text(stringResource(R.string.action_check_permission)) }
                         }
                     }
                     shizuku.message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                    Text("Each airplane-mode change briefly switches the default assistant, then restores it. The app never records audio.",
-                        style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.permission_assistant_note), style = MaterialTheme.typography.bodySmall)
                 }
             }
             item("test") {
                 Section {
-                    Text("2 · Test on your device", style = MaterialTheme.typography.titleLarge)
-                    Text("Test airplane-mode switching here.")
+                    Text(stringResource(R.string.section_test), style = MaterialTheme.typography.titleLarge)
+                    Text(stringResource(R.string.test_description))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(enabled = permission && !busy && !shizuku.granting && !state.enabled && !recovery && !airplane,
-                            onClick = { command(true) }) { Text("Enable") }
+                            onClick = { command(true) }) { Text(stringResource(R.string.action_enable)) }
                         OutlinedButton(enabled = permission && !busy && !shizuku.granting && !state.enabled && !recovery && airplane,
-                            onClick = { command(false) }) { Text("Disable") }
+                            onClick = { command(false) }) { Text(stringResource(R.string.action_disable)) }
                     }
                 }
             }
             if (!batteryUnrestricted) item("battery") {
                 Section {
-                    Text("Allow background operation", style = MaterialTheme.typography.titleLarge)
-                    Text("Remove battery restrictions so WiFlight can keep monitoring Wi-Fi when the screen is off.")
-                    Text("Approve Android’s prompt. If this opens app settings instead, choose App battery usage → Unrestricted.",
-                        style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.section_battery), style = MaterialTheme.typography.titleLarge)
+                    Text(stringResource(R.string.battery_description))
+                    Text(stringResource(R.string.battery_hint), style = MaterialTheme.typography.bodySmall)
                     Button(onClick = {
                         runCatching { BatterySettings.request(activity) }.onFailure {
-                            error = "Unable to open battery settings. Open this app’s settings and allow unrestricted battery use."
+                            error = activity.getString(R.string.error_open_battery_settings)
                         }
-                    }) { Text("Remove battery restrictions") }
+                    }) { Text(stringResource(R.string.action_remove_battery_restrictions)) }
                 }
             }
             item("internet") {
                 Section {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Column(Modifier.weight(1f)) {
-                            Text("Require internet access", style = MaterialTheme.typography.titleLarge)
-                            Text("Before enabling airplane mode", style = MaterialTheme.typography.bodySmall)
+                            Text(stringResource(R.string.section_internet), style = MaterialTheme.typography.titleLarge)
+                            Text(stringResource(R.string.section_internet_subtitle), style = MaterialTheme.typography.bodySmall)
                         }
                         Switch(checked = state.requireValidatedInternet, enabled = !busy,
                             onCheckedChange = { app.store.requireValidatedInternet(it); applySettings() })
                     }
-                    Text(if (state.requireValidatedInternet) "Use Wi-Fi only when Android validates internet access. Restore cellular if validation is lost."
-                        else "Use any Wi-Fi connection, including networks without internet.", style = MaterialTheme.typography.bodyMedium)
-                    Text("Internet validation does not guarantee Wi-Fi calling is available.", style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        stringResource(if (state.requireValidatedInternet) R.string.internet_required_description else R.string.internet_optional_description),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(stringResource(R.string.internet_wificalling_note), style = MaterialTheme.typography.bodySmall)
                 }
             }
             item("manual-changes") {
                 Section {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Column(Modifier.weight(1f)) {
-                            Text("Pause after manual changes", style = MaterialTheme.typography.titleLarge)
-                            Text("When you change airplane mode yourself", style = MaterialTheme.typography.bodySmall)
+                            Text(stringResource(R.string.section_manual_changes), style = MaterialTheme.typography.titleLarge)
+                            Text(stringResource(R.string.section_manual_changes_subtitle), style = MaterialTheme.typography.bodySmall)
                         }
                         Switch(checked = state.pauseOnManualChange, enabled = !busy,
                             onCheckedChange = { app.store.pauseOnManualChange(it); applySettings() })
                     }
-                    Text(if (state.pauseOnManualChange) "Automation pauses until you turn it back on."
-                        else "Automation stays enabled and respects your manual choice until Wi-Fi next connects or disconnects.",
-                        style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        stringResource(if (state.pauseOnManualChange) R.string.manual_changes_pause_description else R.string.manual_changes_respect_description),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
                 }
             }
             item("status-bar-icon") {
                 Section {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Column(Modifier.weight(1f)) {
-                            Text("Hide airplane-mode icon", style = MaterialTheme.typography.titleLarge)
-                            Text("In the status bar", style = MaterialTheme.typography.bodySmall)
+                            Text(stringResource(R.string.section_status_bar_icon), style = MaterialTheme.typography.titleLarge)
+                            Text(stringResource(R.string.section_status_bar_icon_subtitle), style = MaterialTheme.typography.bodySmall)
                         }
                         Switch(checked = airplaneIconHidden == true,
                             enabled = permission && !busy && !shizuku.granting && airplaneIconHidden != null,
@@ -380,23 +394,21 @@ private fun FlightScreen(app: FlightApplication, activity: MainActivity) {
                                             if (generation == iconChangeGeneration) {
                                                 refreshIconSetting()
                                                 if (airplaneIconHidden != null && airplaneIconHidden != hidden) {
-                                                    iconActionError = "The icon setting changed back. Check SystemUI Tuner's Persistent Options."
+                                                    iconActionError = activity.getString(R.string.error_icon_reverted)
                                                     app.store.log(iconActionError!!)
                                                 }
                                             }
                                         }
                                     }
                                     .onFailure {
-                                        iconActionError = it.message ?: "Unable to change the airplane icon setting."
+                                        iconActionError = it.message ?: activity.getString(R.string.error_icon_change)
                                         app.store.log("Status-bar icon change failed: $iconActionError")
                                     }
                                 refreshIconSetting()
                             })
                     }
-                    Text("Airplane mode still works normally. This system-wide setting remains after closing or uninstalling WiFlight.",
-                        style = MaterialTheme.typography.bodyMedium)
-                    if (!permission) Text("Grant the airplane-mode control permission above to change this setting.",
-                        style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.status_bar_icon_description), style = MaterialTheme.typography.bodyMedium)
+                    if (!permission) Text(stringResource(R.string.status_bar_icon_permission_note), style = MaterialTheme.typography.bodySmall)
                     iconSettingError?.let { Text(it, color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodySmall) }
                     iconActionError?.let { Text(it, color = MaterialTheme.colorScheme.error,
@@ -405,20 +417,21 @@ private fun FlightScreen(app: FlightApplication, activity: MainActivity) {
             }
             item("timing") {
                 Section {
-                    Text("Timing", style = MaterialTheme.typography.titleLarge)
-                    Text("Enable after ${connectSeconds.roundToInt()}s of Wi-Fi")
+                    Text(stringResource(R.string.section_timing), style = MaterialTheme.typography.titleLarge)
+                    Text(stringResource(R.string.timing_enable_after, connectSeconds.roundToInt()))
                     Slider(value = connectSeconds, valueRange = Timing.MIN_SECONDS.toFloat()..Timing.MAX_SECONDS.toFloat(),
                         steps = Timing.SLIDER_STEPS, enabled = !busy,
                         onValueChange = { connectSeconds = it },
                         onValueChangeFinished = { app.store.delays(connectSeconds.roundToInt(), disconnectSeconds.roundToInt()); applySettings() })
-                    Text("Restore cellular after ${disconnectSeconds.roundToInt()}s without Wi-Fi")
+                    Text(stringResource(R.string.timing_restore_after, disconnectSeconds.roundToInt()))
                     Slider(value = disconnectSeconds, valueRange = Timing.MIN_SECONDS.toFloat()..Timing.MAX_SECONDS.toFloat(),
                         steps = Timing.SLIDER_STEPS, enabled = !busy,
                         onValueChange = { disconnectSeconds = it },
                         onValueChangeFinished = { app.store.delays(connectSeconds.roundToInt(), disconnectSeconds.roundToInt()); applySettings() })
-                    Text(if (state.requireValidatedInternet) "Both delays range from 1 to 30 seconds. Loss of internet validation also starts the cellular restore delay."
-                        else "Both delays range from 1 to 30 seconds.",
-                        style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        stringResource(if (state.requireValidatedInternet) R.string.timing_note_validated else R.string.timing_note_basic),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
             }
             item("activity") {
@@ -433,23 +446,26 @@ private fun FlightScreen(app: FlightApplication, activity: MainActivity) {
             item("settings") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = {
-                        activity.startActivity(Intent(Settings.ACTION_AIRPLANE_MODE_SETTINGS))
-                    }, modifier = Modifier.fillMaxWidth()) { Text("Open airplane-mode settings") }
+                        runCatching {
+                            activity.startActivity(Intent(Settings.ACTION_AIRPLANE_MODE_SETTINGS))
+                        }.onFailure {
+                            error = activity.getString(R.string.error_open_airplane_settings)
+                        }
+                    }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.action_open_airplane_settings)) }
                     OutlinedButton(onClick = {
                         runCatching { BatterySettings.openAppSettings(activity) }.onFailure {
-                            error = "Unable to open this app’s settings."
+                            error = activity.getString(R.string.error_open_app_settings)
                         }
-                    }, modifier = Modifier.fillMaxWidth()) { Text("App and battery settings") }
+                    }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.action_open_battery_settings)) }
                     OutlinedButton(onClick = {
                         runCatching {
                             activity.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                                 .putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName))
                         }.onFailure {
-                            error = "Unable to open notification settings."
+                            error = activity.getString(R.string.error_open_notification_settings)
                         }
-                    }, modifier = Modifier.fillMaxWidth()) { Text("Status notification (optional)") }
-                    Text("Enable the optional status notification to see automation status and a Pause shortcut. Notification permission is not required for the background service to run.",
-                        style = MaterialTheme.typography.bodySmall)
+                    }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.action_open_notification_settings)) }
+                    Text(stringResource(R.string.notification_settings_note), style = MaterialTheme.typography.bodySmall)
                 }
             }
             item("bottom") { Spacer(Modifier.height(8.dp)) }

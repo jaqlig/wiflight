@@ -6,56 +6,80 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 /** Wi-Fi callback rule engine hosted by the foreground service. */
 class AutomationEngine(
-    private val context: Context,
+    private val store: FlightStateStore,
+    private val controller: AirplaneModeController,
+    private val wifi: WifiSource,
+    private val observeAirplaneMode: (onChange: () -> Unit) -> AutoCloseable,
     private val onStatus: (String) -> Unit = {},
     private val onFinished: () -> Unit,
     private val onFailure: () -> Unit,
+    dispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val app get() = context.applicationContext as FlightApplication
-    private val store get() = app.store
-    private val controller get() = app.controller
-    private val wifi get() = app.wifi
+    constructor(
+        context: Context,
+        onStatus: (String) -> Unit = {},
+        onFinished: () -> Unit,
+        onFailure: () -> Unit,
+    ) : this(
+        store = (context.applicationContext as FlightApplication).store,
+        controller = (context.applicationContext as FlightApplication).controller,
+        wifi = (context.applicationContext as FlightApplication).wifi,
+        observeAirplaneMode = { onChange ->
+            val resolver = context.applicationContext.contentResolver
+            val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+                override fun onChange(selfChange: Boolean) = onChange()
+            }
+            resolver.registerContentObserver(
+                Settings.Global.getUriFor(Settings.Global.AIRPLANE_MODE_ON), false, observer,
+            )
+            AutoCloseable { resolver.unregisterContentObserver(observer) }
+        },
+        onStatus = onStatus,
+        onFinished = onFinished,
+        onFailure = onFailure,
+    )
+
+    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private var wifiLease: AutoCloseable? = null
+    private var airplaneLease: AutoCloseable? = null
     private var timer: Job? = null
     private var transition: Job? = null
+    private var switching = false
     private var previousAirplane = false
     private var lastConnection: Boolean? = null
     private var lastValidation: Boolean? = null
     private var started = false
     private var restored = false
-    private var observing = false
-    private val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
-        override fun onChange(selfChange: Boolean) {
-            val actual = controller.isEnabled()
-            val changed = actual != previousAirplane
-            previousAirplane = actual
-            if (!actual) store.owned(false)
-            if (changed && !controller.busy.value && store.state.value.enabled) {
-                // Ownership is relinquished on explicit user intervention.
-                store.owned(false)
-                if (store.state.value.pauseOnManualChange) {
-                    store.enabled(false)
-                    store.log("Manual airplane-mode change detected; automation paused")
-                    store.status("Paused after manual change")
-                } else {
-                    store.manualOverride(wifi.state.value.connected)
-                    store.log("Manual airplane-mode change respected; automation enabled, waiting for Wi-Fi change")
-                }
-                schedule()
+
+    private fun onAirplaneModeChanged() {
+        val actual = controller.isEnabled()
+        val changed = actual != previousAirplane
+        previousAirplane = actual
+        if (!actual) store.owned(false)
+        if (changed && !switching && !controller.busy.value && store.state.value.enabled) {
+            // Ownership is relinquished on explicit user intervention.
+            store.owned(false)
+            if (store.state.value.pauseOnManualChange) {
+                store.enabled(false)
+                store.log("Manual airplane-mode change detected; automation paused")
+                store.status("Paused after manual change")
+            } else {
+                store.manualOverride(wifi.state.value.connected)
+                store.log("Manual airplane-mode change respected; automation enabled, waiting for Wi-Fi change")
             }
+            schedule()
         }
     }
 
@@ -63,11 +87,8 @@ class AutomationEngine(
         check(!started) { "Automation engine already started" }
         started = true
         previousAirplane = controller.isEnabled()
-        context.contentResolver.registerContentObserver(
-            Settings.Global.getUriFor(Settings.Global.AIRPLANE_MODE_ON), false, observer,
-        )
-        observing = true
         try {
+            airplaneLease = observeAirplaneMode(::onAirplaneModeChanged)
             wifiLease = wifi.acquire()
         } catch (e: Exception) {
             stop()
@@ -153,8 +174,13 @@ class AutomationEngine(
             transition = scope.launch {
                 try {
                     report("Switching airplane mode…")
-                    controller.setEnabled(now == Decision.ENABLE)
-                    previousAirplane = controller.isEnabled()
+                    switching = true
+                    try {
+                        controller.setEnabled(now == Decision.ENABLE)
+                    } finally {
+                        previousAirplane = controller.isEnabled()
+                        switching = false
+                    }
                     // If the device dropped Wi-Fi on enable, stop rather than enter a radio-toggle loop.
                     if (now == Decision.ENABLE) {
                         delay(1_000)
@@ -172,8 +198,9 @@ class AutomationEngine(
                     // Do not retry a failing privileged operation indefinitely.
                     onFailure()
                     return@launch
+                } finally {
+                    transition = null
                 }
-                transition = null
                 schedule()
             }
         }
@@ -201,13 +228,12 @@ class AutomationEngine(
     }
 
     fun stop() {
-        if (observing) {
-            context.contentResolver.unregisterContentObserver(observer)
-            observing = false
-        }
+        airplaneLease?.close()
+        airplaneLease = null
         scope.cancel()
         timer = null
         transition = null
+        switching = false
         wifiLease?.close()
         wifiLease = null
     }

@@ -18,6 +18,7 @@ Requires Android 14 or newer. No ads, analytics, or internet permission.
 - Automatically disables airplane mode only if WiFlight enabled it.
 - Respects manual airplane-mode changes until Wi-Fi next connects or disconnects. Optionally pauses automation instead.
 - Runs as a foreground service. An optional status notification provides automation status and a Pause shortcut.
+- Includes a Quick Settings tile to toggle automation from the notification shade.
 - Optionally hides the airplane-mode status-bar icon using the same permission. This system setting persists after uninstalling.
 
 Wi-Fi calling must be configured on your device; internet validation does not confirm that Wi-Fi calling is registered.

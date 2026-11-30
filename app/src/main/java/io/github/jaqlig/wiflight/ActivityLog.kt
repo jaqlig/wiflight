@@ -9,6 +9,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /** Log changes recompose this card, leaving the controls and automation state alone. */
@@ -17,13 +18,15 @@ internal fun ActivityLogHeader(store: FlightStore, expanded: Boolean, onExpanded
     val logs by store.logs.collectAsStateWithLifecycle()
     Section {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Activity", style = MaterialTheme.typography.titleLarge)
-            TextButton(onClick = { store.clearLog(); onExpandedChange(false) }) { Text("Clear") }
+            Text(stringResource(R.string.section_activity), style = MaterialTheme.typography.titleLarge)
+            TextButton(onClick = { store.clearLog(); onExpandedChange(false) }) { Text(stringResource(R.string.action_clear)) }
         }
-        Text(if (logs.isEmpty()) "Changes and errors appear here. Logs stay on this device."
-            else "Recent changes · stored only on this device", style = MaterialTheme.typography.bodySmall)
+        Text(
+            stringResource(if (logs.isEmpty()) R.string.activity_empty else R.string.activity_non_empty),
+            style = MaterialTheme.typography.bodySmall,
+        )
         if (logs.isNotEmpty()) TextButton(onClick = { onExpandedChange(!expanded) }) {
-            Text(if (expanded) "Hide logs (${logs.size})" else "Show logs (${logs.size})")
+            Text(stringResource(if (expanded) R.string.action_hide_logs else R.string.action_show_logs, logs.size))
         }
     }
 }

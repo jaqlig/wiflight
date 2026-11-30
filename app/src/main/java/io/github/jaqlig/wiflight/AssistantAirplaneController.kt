@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.os.Bundle
 import android.provider.Settings
 import android.service.voice.VoiceInteractionSession
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -66,7 +67,10 @@ class AssistantAirplaneController(
 
             val snapshot = JSONObject()
             ASSISTANT_KEYS.forEach { snapshot.put(it, Settings.Secure.getString(resolver, it) ?: JSONObject.NULL) }
-            check(store.prefs.edit().putString(JOURNAL, snapshot.toString()).commit()) {
+            val savedJournal = withContext(Dispatchers.IO) {
+                store.prefs.edit().putString(JOURNAL, snapshot.toString()).commit()
+            }
+            check(savedJournal) {
                 "Could not save assistant recovery record."
             }
             // Claim ownership before requesting enable: a process death must not strand cellular off.
@@ -110,7 +114,7 @@ class AssistantAirplaneController(
         check(Settings.Secure.putString(resolver, key, value)) { "Android rejected writing $key." }
     }
 
-    private fun restoreAssistant() {
+    private suspend fun restoreAssistant() {
         val raw = store.prefs.getString(JOURNAL, null) ?: return
         check(hasPermission()) { "Restore the ADB permission to recover your previous assistant." }
         val original = JSONObject(raw)
@@ -131,7 +135,10 @@ class AssistantAirplaneController(
                 }
             }
         }
-        check(store.prefs.edit().remove(JOURNAL).commit())
+        val cleared = withContext(Dispatchers.IO) {
+            store.prefs.edit().remove(JOURNAL).commit()
+        }
+        check(cleared)
         store.log(if (externallyChanged) "Assistant changed independently; kept new selection"
             else "Previous assistant restored")
     }

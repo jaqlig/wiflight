@@ -15,6 +15,7 @@ class PermissionGrantService : IGrantPermissionService.Stub() {
         ).redirectErrorStream(true).start()
         try {
             if (!process.waitFor(15, TimeUnit.SECONDS)) {
+                process.destroyForcibly()
                 return "Android's permission command timed out. Check the permission status before retrying."
             }
             val output = process.inputStream.bufferedReader().use { it.readText().take(2_000).trim() }

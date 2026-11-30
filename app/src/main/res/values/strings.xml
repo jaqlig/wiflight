@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">WiFlight</string>
+    <string name="tagline">Wi-Fi in. Cellular out.</string>
+
+    <!-- Notification & Quick Settings Tile -->
+    <string name="notification_channel_name">Wi-Fi automation</string>
+    <string name="notification_starting">Starting…</string>
+    <string name="notification_action_pause">Pause</string>
+    <string name="notification_action_failed">Action failed · open app for recovery</string>
+    <string name="tile_label">WiFlight</string>
+    <string name="tile_subtitle_active">Active</string>
+    <string name="tile_subtitle_paused">Paused</string>
+    <string name="tile_subtitle_setup">Setup needed</string>
+    <string name="tile_subtitle_recovery">Recovery needed</string>
+
+    <!-- Automation section -->
+    <string name="section_automation">Automation</string>
+    <string name="status_applying">Applying change…</string>
+    <string name="label_wifi_connected">Wi-Fi: connected</string>
+    <string name="label_wifi_disconnected">Wi-Fi: disconnected</string>
+    <string name="label_internet_validated">Internet: validated</string>
+    <string name="label_internet_not_validated">Internet: not validated</string>
+    <string name="label_airplane_on">Airplane mode: on</string>
+    <string name="label_airplane_off">Airplane mode: off</string>
+    <string name="ownership_restore_validated">App will restore cellular if Wi-Fi disconnects or loses internet validation.</string>
+    <string name="ownership_restore_disconnect">App will restore cellular when Wi-Fi disconnects.</string>
+    <string name="ownership_paused_owned">Airplane mode was enabled by this app. Use Disable to restore cellular.</string>
+    <string name="ownership_manual">Manual airplane mode is left under your control.</string>
+
+    <!-- Recovery section -->
+    <string name="section_recovery">Restore your assistant</string>
+    <string name="recovery_description">An interrupted operation left a recovery record. Restore the saved assistant before resuming.</string>
+    <string name="action_recover_assistant">Recover assistant</string>
+
+    <!-- Permission section -->
+    <string name="section_permission">1 · Allow airplane-mode control</string>
+    <string name="permission_granted">Android permission granted. No computer or running Shizuku service is needed for automation.</string>
+    <string name="permission_shizuku_intro">Use Shizuku to grant the permission on this device, without a computer or console.</string>
+    <string name="permission_shizuku_running">Shizuku is running.</string>
+    <string name="permission_shizuku_missing">Install and start Shizuku first. Then return here.</string>
+    <string name="action_grant_shizuku">Grant with Shizuku</string>
+    <string name="action_granting">Granting…</string>
+    <string name="action_open_shizuku">Open Shizuku / setup guide</string>
+    <string name="permission_adb_intro">Alternatively, connect to a computer with ADB and run:</string>
+    <string name="action_copy">Copy</string>
+    <string name="action_check_permission">Check permission</string>
+    <string name="clipboard_adb_label">ADB permission command</string>
+    <string name="permission_assistant_note">Each airplane-mode change briefly switches the default assistant, then restores it. The app never records audio.</string>
+
+    <!-- Test section -->
+    <string name="section_test">2 · Test on your device</string>
+    <string name="test_description">Test airplane-mode switching here.</string>
+    <string name="action_enable">Enable</string>
+    <string name="action_disable">Disable</string>
+
+    <!-- Battery section -->
+    <string name="section_battery">Allow background operation</string>
+    <string name="battery_description">Remove battery restrictions so WiFlight can keep monitoring Wi-Fi when the screen is off.</string>
+    <string name="battery_hint">Approve Android’s prompt. If this opens app settings instead, choose App battery usage → Unrestricted.</string>
+    <string name="action_remove_battery_restrictions">Remove battery restrictions</string>
+
+    <!-- Internet validation section -->
+    <string name="section_internet">Require internet access</string>
+    <string name="section_internet_subtitle">Before enabling airplane mode</string>
+    <string name="internet_required_description">Use Wi-Fi only when Android validates internet access. Restore cellular if validation is lost.</string>
+    <string name="internet_optional_description">Use any Wi-Fi connection, including networks without internet.</string>
+    <string name="internet_wificalling_note">Internet validation does not guarantee Wi-Fi calling is available.</string>
+
+    <!-- Manual changes section -->
+    <string name="section_manual_changes">Pause after manual changes</string>
+    <string name="section_manual_changes_subtitle">When you change airplane mode yourself</string>
+    <string name="manual_changes_pause_description">Automation pauses until you turn it back on.</string>
+    <string name="manual_changes_respect_description">Automation stays enabled and respects your manual choice until Wi-Fi next connects or disconnects.</string>
+
+    <!-- Status-bar icon section -->
+    <string name="section_status_bar_icon">Hide airplane-mode icon</string>
+    <string name="section_status_bar_icon_subtitle">In the status bar</string>
+    <string name="status_bar_icon_description">Airplane mode still works normally. This system-wide setting remains after closing or uninstalling WiFlight.</string>
+    <string name="status_bar_icon_permission_note">Grant the airplane-mode control permission above to change this setting.</string>
+
+    <!-- Timing section -->
+    <string name="section_timing">Timing</string>
+    <string name="timing_enable_after">Enable after %1$ds of Wi-Fi</string>
+    <string name="timing_restore_after">Restore cellular after %1$ds without Wi-Fi</string>
+    <string name="timing_note_validated">Both delays range from 1 to 30 seconds. Loss of internet validation also starts the cellular restore delay.</string>
+    <string name="timing_note_basic">Both delays range from 1 to 30 seconds.</string>
+
+    <!-- Activity log section -->
+    <string name="section_activity">Activity</string>
+    <string name="action_clear">Clear</string>
+    <string name="activity_empty">Changes and errors appear here. Logs stay on this device.</string>
+    <string name="activity_non_empty">Recent changes · stored only on this device</string>
+    <string name="action_hide_logs">Hide logs (%1$d)</string>
+    <string name="action_show_logs">Show logs (%1$d)</string>
+
+    <!-- Settings buttons -->
+    <string name="action_open_airplane_settings">Open airplane-mode settings</string>
+    <string name="action_open_battery_settings">App and battery settings</string>
+    <string name="action_open_notification_settings">Status notification (optional)</string>
+    <string name="notification_settings_note">Enable the optional status notification to see automation status and a Pause shortcut. Notification permission is not required for the background service to run.</string>
+
+    <!-- Error messages -->
+    <string name="error_open_shizuku">No app can open Shizuku or its setup guide.</string>
+    <string name="error_open_battery_settings">Unable to open battery settings. Open this app’s settings and allow unrestricted battery use.</string>
+    <string name="error_open_airplane_settings">Unable to open airplane-mode settings.</string>
+    <string name="error_open_app_settings">Unable to open this app’s settings.</string>
+    <string name="error_open_notification_settings">Unable to open notification settings.</string>
+    <string name="error_airplane_command">Airplane-mode command failed</string>
+    <string name="error_icon_read">Unable to read the status-bar icon setting.</string>
+    <string name="error_icon_change">Unable to change the airplane icon setting.</string>
+    <string name="error_icon_reverted">The icon setting changed back. Check SystemUI Tuner\'s Persistent Options.</string>
+</resources>

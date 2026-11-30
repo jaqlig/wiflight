@@ -1,0 +1,383 @@
+package io.github.jaqlig.wiflight
+
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class AutomationEngineTest {
+    private class FakeStore(initial: FlightState = FlightState()) : FlightStateStore {
+        private val mutable = MutableStateFlow(initial)
+        override val state: StateFlow<FlightState> = mutable.asStateFlow()
+        val logs = mutableListOf<String>()
+
+        override fun enabled(value: Boolean) {
+            if (mutable.value.enabled == value) return
+            mutable.value = mutable.value.copy(enabled = value, manualOverride = false)
+        }
+
+        override fun owned(value: Boolean) {
+            if (mutable.value.owned == value) return
+            mutable.value = mutable.value.copy(owned = value)
+        }
+
+        override fun status(value: String) {
+            mutable.value = mutable.value.copy(status = value)
+        }
+
+        override fun log(message: String) {
+            logs.add(message)
+        }
+
+        override fun manualOverride(wifiConnected: Boolean) {
+            mutable.value = mutable.value.copy(manualOverride = true, overrideWifiConnected = wifiConnected)
+        }
+
+        override fun clearManualOverride() {
+            if (!mutable.value.manualOverride) return
+            mutable.value = mutable.value.copy(manualOverride = false)
+        }
+    }
+
+    private class FakeWifi(initial: WifiState = WifiState()) : WifiSource {
+        val mutable = MutableStateFlow(initial)
+        override val state: StateFlow<WifiState> = mutable.asStateFlow()
+        var acquired = false
+        override fun acquire(): AutoCloseable {
+            acquired = true
+            return AutoCloseable { acquired = false }
+        }
+    }
+
+    private class FakeController(
+        private val store: FakeStore,
+        var airplane: Boolean = false,
+    ) : AirplaneModeController {
+        val mutableBusy = MutableStateFlow(false)
+        override val busy: StateFlow<Boolean> = mutableBusy.asStateFlow()
+        var recoveryError: Exception? = null
+        var setError: Exception? = null
+        var recoveryNeeded = false
+        val setCalls = mutableListOf<Boolean>()
+        var onAfterSetEnabled: ((Boolean) -> Unit)? = null
+
+        override fun hasPermission() = true
+        override fun isEnabled() = airplane
+        override fun needsRecovery() = recoveryNeeded
+
+        override suspend fun recover() {
+            recoveryError?.let { throw it }
+            recoveryNeeded = false
+        }
+
+        override suspend fun setEnabled(enabled: Boolean) {
+            mutableBusy.value = true
+            try {
+                setError?.let { throw it }
+                setCalls.add(enabled)
+                if (enabled) store.owned(true)
+                airplane = enabled
+                if (!enabled) store.owned(false)
+            } finally {
+                mutableBusy.value = false
+                onAfterSetEnabled?.invoke(enabled)
+            }
+        }
+    }
+
+    @Test fun `enables airplane mode after connect delay and restores cellular after disconnect delay`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val store = FakeStore(FlightState(enabled = true, connectDelay = 3, disconnectDelay = 2, requireValidatedInternet = true))
+        val wifi = FakeWifi(WifiState(connected = true, validated = true))
+        val controller = FakeController(store)
+        var triggerAirplaneChange: (() -> Unit)? = null
+        val engine = AutomationEngine(
+            store = store,
+            controller = controller,
+            wifi = wifi,
+            observeAirplaneMode = { onChange ->
+                triggerAirplaneChange = onChange
+                AutoCloseable { triggerAirplaneChange = null }
+            },
+            onFinished = {},
+            onFailure = {},
+            dispatcher = dispatcher,
+        )
+
+        engine.start()
+        runCurrent()
+        assertFalse(controller.isEnabled())
+
+        advanceTimeBy(2_999)
+        runCurrent()
+        assertFalse(controller.isEnabled())
+
+        advanceTimeBy(1)
+        runCurrent()
+        assertTrue(controller.isEnabled())
+        assertTrue(store.state.value.owned)
+
+        // Complete the 1-second post-enable Wi-Fi stability check.
+        advanceTimeBy(1_000)
+        runCurrent()
+
+        wifi.mutable.value = WifiState(connected = false, validated = false)
+        runCurrent()
+        advanceTimeBy(1_999)
+        runCurrent()
+        assertTrue(controller.isEnabled())
+
+        advanceTimeBy(1)
+        runCurrent()
+        assertFalse(controller.isEnabled())
+        assertFalse(store.state.value.owned)
+        assertEquals(listOf(true, false), controller.setCalls)
+
+        engine.stop()
+        assertFalse(wifi.acquired)
+    }
+
+    @Test fun `delayed airplane observer callback after busy clears is not treated as manual change`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val store = FakeStore(
+            FlightState(
+                enabled = true,
+                connectDelay = 1,
+                pauseOnManualChange = true,
+                requireValidatedInternet = true,
+            ),
+        )
+        val wifi = FakeWifi(WifiState(connected = true, validated = true))
+        val controller = FakeController(store)
+        var triggerAirplaneChange: (() -> Unit)? = null
+        // Simulate ContentObserver.onChange firing right after controller.busy resets to false,
+        // before setEnabled() returns to AutomationEngine.
+        controller.onAfterSetEnabled = { triggerAirplaneChange?.invoke() }
+
+        val engine = AutomationEngine(
+            store = store,
+            controller = controller,
+            wifi = wifi,
+            observeAirplaneMode = { onChange ->
+                triggerAirplaneChange = onChange
+                AutoCloseable { triggerAirplaneChange = null }
+            },
+            onFinished = {},
+            onFailure = {},
+            dispatcher = dispatcher,
+        )
+
+        engine.start()
+        runCurrent()
+        advanceTimeBy(1_000)
+        runCurrent()
+        advanceTimeBy(1_000)
+        runCurrent()
+
+        assertTrue(controller.isEnabled())
+        assertTrue(store.state.value.enabled)
+        assertTrue(store.state.value.owned)
+        assertFalse(store.state.value.manualOverride)
+
+        // A second late observer callback after setEnabled() returns should also be ignored.
+        triggerAirplaneChange?.invoke()
+        runCurrent()
+        assertTrue(store.state.value.enabled)
+        assertTrue(store.state.value.owned)
+
+        engine.stop()
+    }
+
+    @Test fun `manual airplane mode change is respected until wifi changes`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val store = FakeStore(FlightState(enabled = true, connectDelay = 1, pauseOnManualChange = false))
+        val wifi = FakeWifi(WifiState(connected = true, validated = true))
+        val controller = FakeController(store)
+        var triggerAirplaneChange: (() -> Unit)? = null
+
+        val engine = AutomationEngine(
+            store = store,
+            controller = controller,
+            wifi = wifi,
+            observeAirplaneMode = { onChange ->
+                triggerAirplaneChange = onChange
+                AutoCloseable { triggerAirplaneChange = null }
+            },
+            onFinished = {},
+            onFailure = {},
+            dispatcher = dispatcher,
+        )
+
+        engine.start()
+        runCurrent()
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertTrue(controller.isEnabled())
+
+        // User manually disables airplane mode while still on Wi-Fi.
+        controller.airplane = false
+        triggerAirplaneChange?.invoke()
+        runCurrent()
+        assertTrue(store.state.value.enabled)
+        assertTrue(store.state.value.manualOverride)
+        assertFalse(store.state.value.owned)
+
+        // Should stay off while Wi-Fi remains connected.
+        advanceTimeBy(5_000)
+        runCurrent()
+        assertFalse(controller.isEnabled())
+
+        // Disconnecting and reconnecting Wi-Fi clears the override and re-enables airplane mode.
+        wifi.mutable.value = WifiState(connected = false, validated = false)
+        runCurrent()
+        assertFalse(store.state.value.manualOverride)
+
+        wifi.mutable.value = WifiState(connected = true, validated = true)
+        runCurrent()
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertTrue(controller.isEnabled())
+
+        engine.stop()
+    }
+
+    @Test fun `manual airplane mode change pauses automation when pauseOnManualChange is enabled`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val store = FakeStore(FlightState(enabled = true, connectDelay = 1, pauseOnManualChange = true))
+        val wifi = FakeWifi(WifiState(connected = true, validated = true))
+        val controller = FakeController(store)
+        var triggerAirplaneChange: (() -> Unit)? = null
+        var finished = false
+
+        val engine = AutomationEngine(
+            store = store,
+            controller = controller,
+            wifi = wifi,
+            observeAirplaneMode = { onChange ->
+                triggerAirplaneChange = onChange
+                AutoCloseable { triggerAirplaneChange = null }
+            },
+            onFinished = { finished = true },
+            onFailure = {},
+            dispatcher = dispatcher,
+        )
+
+        engine.start()
+        runCurrent()
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertTrue(controller.isEnabled())
+
+        controller.airplane = false
+        triggerAirplaneChange?.invoke()
+        runCurrent()
+
+        assertFalse(store.state.value.enabled)
+        assertTrue(finished)
+
+        engine.stop()
+    }
+
+    @Test fun `wifi drop during enable stops automation and restores cellular`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val store = FakeStore(FlightState(enabled = true, connectDelay = 1, disconnectDelay = 3))
+        val wifi = FakeWifi(WifiState(connected = true, validated = true))
+        val controller = FakeController(store)
+        controller.onAfterSetEnabled = { enabled ->
+            if (enabled) wifi.mutable.value = WifiState(connected = false, validated = false)
+        }
+        var finished = false
+
+        val engine = AutomationEngine(
+            store = store,
+            controller = controller,
+            wifi = wifi,
+            observeAirplaneMode = { AutoCloseable {} },
+            onFinished = { finished = true },
+            onFailure = {},
+            dispatcher = dispatcher,
+        )
+
+        engine.start()
+        runCurrent()
+        advanceTimeBy(1_000)
+        runCurrent()
+        // Wait for the 1-second post-enable stability check.
+        advanceTimeBy(1_000)
+        runCurrent()
+
+        assertFalse(store.state.value.enabled)
+        assertFalse(controller.isEnabled())
+        assertEquals(listOf(true, false), controller.setCalls)
+        assertTrue(finished)
+
+        engine.stop()
+    }
+
+    @Test fun `controller failure pauses automation and invokes onFailure`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val store = FakeStore(FlightState(enabled = true, connectDelay = 1))
+        val wifi = FakeWifi(WifiState(connected = true, validated = true))
+        val controller = FakeController(store).apply {
+            setError = IllegalStateException("Simulated failure")
+        }
+        var failed = false
+
+        val engine = AutomationEngine(
+            store = store,
+            controller = controller,
+            wifi = wifi,
+            observeAirplaneMode = { AutoCloseable {} },
+            onFinished = {},
+            onFailure = { failed = true },
+            dispatcher = dispatcher,
+        )
+
+        engine.start()
+        runCurrent()
+        advanceTimeBy(1_000)
+        runCurrent()
+
+        assertFalse(store.state.value.enabled)
+        assertTrue(failed)
+
+        engine.stop()
+    }
+
+    @Test fun `recovery failure pauses automation and invokes onFailure`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val store = FakeStore(FlightState(enabled = true))
+        val wifi = FakeWifi(WifiState(connected = false, validated = false))
+        val controller = FakeController(store).apply {
+            recoveryError = IllegalStateException("Permission revoked")
+        }
+        var failed = false
+
+        val engine = AutomationEngine(
+            store = store,
+            controller = controller,
+            wifi = wifi,
+            observeAirplaneMode = { AutoCloseable {} },
+            onFinished = {},
+            onFailure = { failed = true },
+            dispatcher = dispatcher,
+        )
+
+        engine.start()
+        runCurrent()
+
+        assertFalse(store.state.value.enabled)
+        assertTrue(failed)
+
+        engine.stop()
+    }
+}

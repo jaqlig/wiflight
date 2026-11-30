@@ -2,16 +2,27 @@ package io.github.jaqlig.wiflight
 
 import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
-class FlightStore(context: Context) {
+interface FlightStateStore {
+    val state: StateFlow<FlightState>
+    fun enabled(value: Boolean)
+    fun owned(value: Boolean)
+    fun status(value: String)
+    fun log(message: String)
+    fun manualOverride(wifiConnected: Boolean)
+    fun clearManualOverride()
+}
+
+class FlightStore(context: Context) : FlightStateStore {
     // commit() is intentional: ownership and assistant recovery must reach disk before a radio change.
     internal val prefs = context.getSharedPreferences("flight", Context.MODE_PRIVATE)
     private val mutable = MutableStateFlow(read())
-    val state = mutable.asStateFlow()
+    override val state = mutable.asStateFlow()
     private val mutableLogs = MutableStateFlow(readLogs())
     val logs = mutableLogs.asStateFlow()
     private val logTimeFormat = DateTimeFormatter.ofPattern("HH:mm:ss")
@@ -34,12 +45,12 @@ class FlightStore(context: Context) {
         )
     }
 
-    fun enabled(value: Boolean) {
+    override fun enabled(value: Boolean) {
         if (mutable.value.enabled == value) return
         check(prefs.edit().putBoolean("enabled", value).putBoolean("manualOverride", false).commit())
         mutable.value = mutable.value.copy(enabled = value, manualOverride = false)
     }
-    fun owned(value: Boolean) {
+    override fun owned(value: Boolean) {
         if (mutable.value.owned == value) return
         check(prefs.edit().putBoolean("owned", value).commit())
         mutable.value = mutable.value.copy(owned = value)
@@ -56,12 +67,12 @@ class FlightStore(context: Context) {
         prefs.edit().putInt("connectDelay", connectSeconds).putInt("disconnectDelay", disconnectSeconds).apply()
         mutable.value = mutable.value.copy(connectDelay = connectSeconds, disconnectDelay = disconnectSeconds)
     }
-    fun status(value: String) {
+    override fun status(value: String) {
         if (mutable.value.status == value) return
         prefs.edit().putString("status", value).apply()
         mutable.value = mutable.value.copy(status = value)
     }
-    fun log(message: String) {
+    override fun log(message: String) {
         val time = LocalTime.now().format(logTimeFormat)
         val previous = mutableLogs.value
         val logs = buildList(minOf(previous.size + 1, LOG_LIMIT)) {
@@ -80,11 +91,11 @@ class FlightStore(context: Context) {
         prefs.edit().putBoolean("pauseOnManualChange", value).apply()
         mutable.value = mutable.value.copy(pauseOnManualChange = value)
     }
-    fun manualOverride(wifiConnected: Boolean) {
+    override fun manualOverride(wifiConnected: Boolean) {
         prefs.edit().putBoolean("manualOverride", true).putBoolean("overrideWifiConnected", wifiConnected).apply()
         mutable.value = mutable.value.copy(manualOverride = true, overrideWifiConnected = wifiConnected)
     }
-    fun clearManualOverride() {
+    override fun clearManualOverride() {
         if (!mutable.value.manualOverride) return
         prefs.edit().putBoolean("manualOverride", false).apply()
         mutable.value = mutable.value.copy(manualOverride = false)

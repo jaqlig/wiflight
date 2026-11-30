@@ -8,20 +8,26 @@ import android.net.NetworkRequest
 import android.os.Handler
 import android.os.Looper
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 data class WifiState(val connected: Boolean = false, val validated: Boolean = false)
 
+interface WifiSource {
+    val state: StateFlow<WifiState>
+    fun acquire(): AutoCloseable
+}
+
 /** One physical Wi-Fi callback shared by the foreground service and visible screen. */
-class WifiMonitor(context: Context) {
+class WifiMonitor(context: Context) : WifiSource {
     private val connectivity = context.applicationContext.getSystemService(ConnectivityManager::class.java)
     private val networks = mutableMapOf<Network, Boolean>()
     private val mutable = MutableStateFlow(WifiState())
-    val state = mutable.asStateFlow()
+    override val state = mutable.asStateFlow()
     private var callback: ConnectivityManager.NetworkCallback? = null
     private val registration = SharedRegistration(::start, ::stop)
 
-    fun acquire(): AutoCloseable {
+    override fun acquire(): AutoCloseable {
         check(Looper.myLooper() == Looper.getMainLooper())
         val lease = registration.acquire()
         return AutoCloseable {
@@ -58,13 +64,15 @@ class WifiMonitor(context: Context) {
         }
         callback = listener
         try {
-            connectivity.registerNetworkCallback(NetworkRequest.Builder()
-                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(), listener, Handler(Looper.getMainLooper()))
+            val request = NetworkRequest.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build()
+            connectivity.registerNetworkCallback(request, listener, Handler(Looper.getMainLooper()))
             // Synchronous initial state prevents a false disconnect while waiting for callbacks.
+            // Filter with request.canBeSatisfiedBy so we never track a network that won't fire onLost.
+            @Suppress("DEPRECATION")
             connectivity.allNetworks.forEach { network ->
                 val caps = connectivity.getNetworkCapabilities(network) ?: return@forEach
-                if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
-                    !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+                if (request.canBeSatisfiedBy(caps)) {
                     networks[network] = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
                 }
             }
