@@ -12,7 +12,7 @@ class BootReceiver : BroadcastReceiver() {
         if (state.enabled || state.owned || app.controller.needsRecovery()) {
             runCatching { AutomationRuntime.update(context) }.onFailure {
                 app.store.log("Automatic restart unavailable: ${it.message}. Open the app to resume.")
-                app.store.status("Open app to resume")
+                app.store.status(context.getString(R.string.status_open_app_to_resume))
             }
         }
     }

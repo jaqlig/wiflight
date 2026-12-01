@@ -33,7 +33,7 @@ class FlightTileService : TileService() {
         app.store.log(if (target) "Automation enabled from Quick Settings" else "Automation paused from Quick Settings")
         runCatching { AutomationRuntime.update(this) }.onFailure {
             app.store.enabled(false)
-            app.store.status("Unable to start monitoring")
+            app.store.status(getString(R.string.status_unable_to_start))
             app.store.log("Quick Settings toggle failed: ${it.message}")
         }
         renderTile()

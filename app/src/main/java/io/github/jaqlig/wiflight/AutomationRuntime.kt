@@ -12,7 +12,7 @@ object AutomationRuntime {
             MonitoringMode.FOREGROUND -> AutomationService.start(context)
             MonitoringMode.OFF -> {
                 context.stopService(Intent(context, AutomationService::class.java))
-                app.store.status("Paused")
+                app.store.status(context.getString(R.string.status_paused))
             }
         }
         FlightTileService.requestUpdate(context)

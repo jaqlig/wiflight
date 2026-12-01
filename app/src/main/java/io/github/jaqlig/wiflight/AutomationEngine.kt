@@ -26,6 +26,8 @@ class AutomationEngine(
     private val onFinished: () -> Unit,
     private val onFailure: () -> Unit,
     dispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
+    private val callSource: CallSource = NoCallSource,
+    private val strings: EngineStrings = DefaultEngineStrings,
 ) {
     constructor(
         context: Context,
@@ -49,10 +51,13 @@ class AutomationEngine(
         onStatus = onStatus,
         onFinished = onFinished,
         onFailure = onFailure,
+        callSource = (context.applicationContext as FlightApplication).calls,
+        strings = AndroidEngineStrings(context),
     )
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private var wifiLease: AutoCloseable? = null
+    private var callLease: AutoCloseable? = null
     private var airplaneLease: AutoCloseable? = null
     private var timer: Job? = null
     private var transition: Job? = null
@@ -60,6 +65,7 @@ class AutomationEngine(
     private var previousAirplane = false
     private var lastConnection: Boolean? = null
     private var lastValidation: Boolean? = null
+    private var lastInCall: Boolean? = null
     private var started = false
     private var restored = false
 
@@ -74,7 +80,7 @@ class AutomationEngine(
             if (store.state.value.pauseOnManualChange) {
                 store.enabled(false)
                 store.log("Manual airplane-mode change detected; automation paused")
-                store.status("Paused after manual change")
+                store.status(strings.pausedAfterManualChange)
             } else {
                 store.manualOverride(wifi.state.value.connected)
                 store.log("Manual airplane-mode change respected; automation enabled, waiting for Wi-Fi change")
@@ -90,6 +96,7 @@ class AutomationEngine(
         try {
             airplaneLease = observeAirplaneMode(::onAirplaneModeChanged)
             wifiLease = wifi.acquire()
+            callLease = callSource.acquire()
         } catch (e: Exception) {
             stop()
             throw e
@@ -106,7 +113,7 @@ class AutomationEngine(
                 throw e
             } catch (e: Exception) {
                 store.enabled(false)
-                report("Assistant recovery failed · open app")
+                report(strings.recoveryFailed)
                 store.log("Assistant recovery failed: ${e.message}")
                 onFailure()
             }
@@ -133,6 +140,16 @@ class AutomationEngine(
             }
         }
         scope.launch {
+            callSource.inCall.collect { activeCall ->
+                val changed = lastInCall != null && lastInCall != activeCall
+                lastInCall = activeCall
+                if (changed) {
+                    store.log(if (activeCall) "Call started; deferring airplane mode" else "Call ended; resuming automation")
+                    schedule()
+                }
+            }
+        }
+        scope.launch {
             store.state.distinctUntilChanged { previous, current -> previous.hasSameAutomationSettings(current) }
                 .collect { schedule() }
         }
@@ -150,21 +167,29 @@ class AutomationEngine(
             if (!state.enabled) {
                 finishPaused()
             } else {
-                report(if (state.manualOverride && state.overrideWifiConnected == wifi.state.value.connected) {
-                    "Active · respecting manual mode until Wi-Fi changes"
-                } else if (wifi.state.value.connected && state.requireValidatedInternet && !wifi.state.value.validated) {
-                    if (controller.isEnabled()) "Wi-Fi has no validated internet · keeping manual airplane mode"
-                    else "Wi-Fi has no validated internet · cellular available"
-                } else if (wifi.state.value.connected) {
-                    if (state.owned) "On Wi-Fi · airplane mode on" else "On Wi-Fi · keeping existing airplane mode"
-                } else if (controller.isEnabled()) "Waiting for Wi-Fi · keeping manual airplane mode"
-                else "Waiting for Wi-Fi · cellular available")
+                val wifiState = wifi.state.value
+                val usableWifi = wifiState.connected && (!state.requireValidatedInternet || wifiState.validated)
+                report(if (state.manualOverride && state.overrideWifiConnected == wifiState.connected) {
+                    strings.respectingManual
+                } else if (wifiState.connected && state.requireValidatedInternet && !wifiState.validated) {
+                    if (controller.isEnabled()) strings.wifiNoInternetKeepingManual
+                    else strings.wifiNoInternetCellular
+                } else if (usableWifi && !controller.isEnabled() && callSource.inCall.value) {
+                    strings.callInProgress
+                } else if (wifiState.connected) {
+                    if (state.owned) strings.wifiAirplaneOn else strings.wifiKeepingAirplane
+                } else if (controller.isEnabled()) strings.waitingWifiKeepingManual
+                else strings.waitingWifiCellular)
             }
             return
         }
         val seconds = if (!state.enabled) 0 else if (decision == Decision.ENABLE) state.connectDelay else state.disconnectDelay
-        report(if (decision == Decision.ENABLE) "${if (state.requireValidatedInternet) "Wi-Fi internet validated" else "Wi-Fi connected"} · switching in ${seconds}s"
-            else "Restoring cellular in ${seconds}s")
+        report(if (decision == Decision.ENABLE) {
+            if (state.requireValidatedInternet) strings.wifiValidatedSwitchingIn(seconds)
+            else strings.wifiConnectedSwitchingIn(seconds)
+        } else {
+            strings.restoringCellularIn(seconds)
+        })
         timer = scope.launch {
             delay(seconds * 1_000L)
             // Re-evaluate against current facts rather than running a stale timer's command.
@@ -173,7 +198,7 @@ class AutomationEngine(
             if (now != decision) { schedule(); return@launch }
             transition = scope.launch {
                 try {
-                    report("Switching airplane mode…")
+                    report(strings.switchingAirplaneMode)
                     switching = true
                     try {
                         controller.setEnabled(now == Decision.ENABLE)
@@ -193,7 +218,7 @@ class AutomationEngine(
                     throw e
                 } catch (e: Exception) {
                     store.enabled(false)
-                    store.status("Paused · action failed")
+                    store.status(strings.pausedActionFailed)
                     store.log("Action failed: ${e.message ?: e.javaClass.simpleName}")
                     // Do not retry a failing privileged operation indefinitely.
                     onFailure()
@@ -211,13 +236,14 @@ class AutomationEngine(
         manualOverrideWifi = if (state.manualOverride) state.overrideWifiConnected else null,
         requireValidatedInternet = state.requireValidatedInternet,
         wifiValidated = wifi.state.value.validated,
+        inCall = callSource.inCall.value,
     )
 
     private fun finishPaused() {
         if (controller.needsRecovery()) {
-            report("Paused · open app to recover assistant")
-        } else if (!store.state.value.status.startsWith("Paused after")) {
-            store.status("Paused")
+            report(strings.pausedRecoverAssistant)
+        } else if (store.state.value.status != strings.pausedAfterManualChange) {
+            store.status(strings.paused)
         }
         onFinished()
     }
@@ -234,6 +260,8 @@ class AutomationEngine(
         timer = null
         transition = null
         switching = false
+        callLease?.close()
+        callLease = null
         wifiLease?.close()
         wifiLease = null
     }

@@ -13,6 +13,7 @@ Requires Android 14 or newer. No ads, analytics, or internet permission.
 ## Behaviour
 
 - Enables airplane mode after 3 seconds on Wi-Fi with validated internet access.
+- Waits for active phone or VoIP calls to finish before enabling airplane mode.
 - Restores cellular after 3 seconds when Wi-Fi disconnects or loses internet access.
 - Internet validation is optional; both delays are adjustable from 1–30 seconds.
 - Automatically disables airplane mode only if WiFlight enabled it.

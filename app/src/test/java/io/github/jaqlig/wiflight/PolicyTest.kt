@@ -62,4 +62,12 @@ class PolicyTest {
         assertEquals(Decision.NONE, decide(PolicyInput(true, true, false, false, manualOverrideWifi = true,
             requireValidatedInternet = true, wifiValidated = true)))
     }
+    @Test fun `active call defers enabling airplane mode`() {
+        assertEquals(Decision.NONE, decide(PolicyInput(true, true, false, false,
+            requireValidatedInternet = true, wifiValidated = true, inCall = true)))
+    }
+    @Test fun `active call never blocks restoring cellular when wifi disconnects or automation pauses`() {
+        assertEquals(Decision.DISABLE, decide(PolicyInput(true, false, true, true, inCall = true)))
+        assertEquals(Decision.DISABLE, decide(PolicyInput(false, true, true, true, inCall = true)))
+    }
 }

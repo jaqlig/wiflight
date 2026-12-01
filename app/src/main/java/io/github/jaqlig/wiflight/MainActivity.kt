@@ -36,8 +36,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -50,7 +50,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -72,7 +71,7 @@ class MainActivity : ComponentActivity() {
         if (monitoringMode(state.enabled, state.owned, app.controller.needsRecovery()) == MonitoringMode.FOREGROUND) {
             runCatching { AutomationRuntime.update(this) }.onFailure {
                 app.store.enabled(false)
-                app.store.status("Unable to resume monitoring")
+                app.store.status(getString(R.string.status_unable_to_resume))
                 app.store.log("Service restart failed: ${it.message}")
             }
         }
@@ -84,11 +83,7 @@ class MainActivity : ComponentActivity() {
         val app = application as FlightApplication
         setContent {
             val dark = isSystemInDarkTheme()
-            MaterialTheme(colorScheme = if (dark) darkColorScheme(
-                primary = Color(0xFF83D5BF), secondary = Color(0xFFACCCDF),
-            ) else lightColorScheme(
-                primary = Color(0xFF146B59), secondary = Color(0xFF38657C),
-            )) {
+            MaterialTheme(colorScheme = if (dark) dynamicDarkColorScheme(this) else dynamicLightColorScheme(this)) {
                 Surface(Modifier.fillMaxSize()) { FlightScreen(app, this) }
             }
         }
@@ -132,9 +127,14 @@ private fun FlightScreen(app: FlightApplication, activity: MainActivity) {
     }
 
     fun refresh() {
+        val hadPermission = permission
+        val neededRecovery = recovery
         permission = app.controller.hasPermission()
         airplane = app.controller.isEnabled()
         recovery = app.controller.needsRecovery()
+        if (hadPermission != permission || neededRecovery != recovery) {
+            FlightTileService.requestUpdate(activity)
+        }
         batteryUnrestricted = BatterySettings.unrestricted(activity)
         permissionSetup?.refresh()
         refreshIconSetting()
@@ -243,7 +243,7 @@ private fun FlightScreen(app: FlightApplication, activity: MainActivity) {
                             app.store.log(if (enabled) "Automation enabled" else "Automation paused")
                             runCatching { AutomationRuntime.update(activity) }.onFailure {
                                 app.store.enabled(false)
-                                app.store.status("Unable to start monitoring")
+                                app.store.status(activity.getString(R.string.status_unable_to_start))
                                 app.store.log("Monitoring start failed: ${it.message}")
                                 error = it.message
                             }

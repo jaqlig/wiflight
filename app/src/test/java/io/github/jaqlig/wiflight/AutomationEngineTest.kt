@@ -380,4 +380,58 @@ class AutomationEngineTest {
 
         engine.stop()
     }
+
+    private class FakeCallSource(initial: Boolean = false) : CallSource {
+        val mutable = MutableStateFlow(initial)
+        override val inCall: StateFlow<Boolean> = mutable.asStateFlow()
+        var acquired = false
+        override fun acquire(): AutoCloseable {
+            acquired = true
+            return AutoCloseable { acquired = false }
+        }
+    }
+
+    @Test fun `active call defers enabling airplane mode until call ends`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val store = FakeStore(FlightState(enabled = true, connectDelay = 2, requireValidatedInternet = true))
+        val wifi = FakeWifi(WifiState(connected = true, validated = true))
+        val calls = FakeCallSource(initial = true)
+        val controller = FakeController(store)
+
+        val engine = AutomationEngine(
+            store = store,
+            controller = controller,
+            wifi = wifi,
+            observeAirplaneMode = { AutoCloseable {} },
+            onFinished = {},
+            onFailure = {},
+            dispatcher = dispatcher,
+            callSource = calls,
+        )
+
+        engine.start()
+        runCurrent()
+        assertTrue(calls.acquired)
+        assertEquals(DefaultEngineStrings.callInProgress, store.state.value.status)
+
+        advanceTimeBy(5_000)
+        runCurrent()
+        assertFalse(controller.isEnabled())
+        assertTrue(controller.setCalls.isEmpty())
+
+        // Call ends: automation should now schedule and enable airplane mode after connectDelay.
+        calls.mutable.value = false
+        runCurrent()
+        advanceTimeBy(1_999)
+        runCurrent()
+        assertFalse(controller.isEnabled())
+
+        advanceTimeBy(1)
+        runCurrent()
+        assertTrue(controller.isEnabled())
+        assertEquals(listOf(true), controller.setCalls)
+
+        engine.stop()
+        assertFalse(calls.acquired)
+    }
 }

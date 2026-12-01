@@ -19,6 +19,7 @@ interface FlightStateStore {
 }
 
 class FlightStore(context: Context) : FlightStateStore {
+    private val defaultPaused = context.applicationContext.getString(R.string.status_paused)
     // commit() is intentional: ownership and assistant recovery must reach disk before a radio change.
     internal val prefs = context.getSharedPreferences("flight", Context.MODE_PRIVATE)
     private val mutable = MutableStateFlow(read())
@@ -37,7 +38,7 @@ class FlightStore(context: Context) : FlightStateStore {
             enabled = prefs.getBoolean("enabled", false), owned = prefs.getBoolean("owned", false),
             connectDelay = prefs.getInt("connectDelay", 3).coerceIn(Timing.MIN_SECONDS, Timing.MAX_SECONDS),
             disconnectDelay = prefs.getInt("disconnectDelay", 3).coerceIn(Timing.MIN_SECONDS, Timing.MAX_SECONDS),
-            status = prefs.getString("status", "Paused") ?: "Paused",
+            status = prefs.getString("status", defaultPaused) ?: defaultPaused,
             pauseOnManualChange = prefs.getBoolean("pauseOnManualChange", false),
             manualOverride = prefs.getBoolean("manualOverride", false),
             overrideWifiConnected = prefs.getBoolean("overrideWifiConnected", false),

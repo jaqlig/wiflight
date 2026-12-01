@@ -10,6 +10,7 @@ data class PolicyInput(
     val manualOverrideWifi: Boolean? = null,
     val requireValidatedInternet: Boolean = false,
     val wifiValidated: Boolean = false,
+    val inCall: Boolean = false,
 )
 
 enum class Decision { ENABLE, DISABLE, NONE }
@@ -19,7 +20,7 @@ fun decide(input: PolicyInput): Decision = with(input) {
     when {
         !enabled -> if (owned && airplaneEnabled) Decision.DISABLE else Decision.NONE
         manualOverrideWifi == wifiConnected -> Decision.NONE
-        usableWifi && !airplaneEnabled -> Decision.ENABLE
+        usableWifi && !airplaneEnabled -> if (inCall) Decision.NONE else Decision.ENABLE
         !usableWifi && owned && airplaneEnabled -> Decision.DISABLE
         else -> Decision.NONE
     }

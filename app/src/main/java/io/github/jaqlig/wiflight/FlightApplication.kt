@@ -13,6 +13,7 @@ class FlightApplication : Application() {
     lateinit var controller: AirplaneModeController
         private set
     val wifi by lazy { WifiMonitor(this) }
+    val calls by lazy { AudioCallMonitor(this) }
     // Background starts never need permission-setup objects or Shizuku listeners.
     val shizuku by lazy { ShizukuPermissionGrant(this, scope, controller, store) }
 
@@ -23,7 +24,7 @@ class FlightApplication : Application() {
         scope.launch {
             runCatching { controller.recover() }.onFailure {
                 store.enabled(false)
-                store.status("Assistant recovery needs attention")
+                store.status(getString(R.string.status_recovery_needs_attention))
                 store.log("Recovery failed: ${it.message}")
             }
         }

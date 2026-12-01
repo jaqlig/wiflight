@@ -110,4 +110,27 @@
     <string name="error_icon_read">Unable to read the status-bar icon setting.</string>
     <string name="error_icon_change">Unable to change the airplane icon setting.</string>
     <string name="error_icon_reverted">The icon setting changed back. Check SystemUI Tuner\'s Persistent Options.</string>
+
+    <!-- Runtime status messages -->
+    <string name="status_paused">Paused</string>
+    <string name="status_paused_manual">Paused after manual change</string>
+    <string name="status_paused_action_failed">Paused · action failed</string>
+    <string name="status_paused_recover_assistant">Paused · open app to recover assistant</string>
+    <string name="status_unable_to_start">Unable to start monitoring</string>
+    <string name="status_unable_to_resume">Unable to resume monitoring</string>
+    <string name="status_open_app_to_resume">Open app to resume</string>
+    <string name="status_recovery_needs_attention">Assistant recovery needs attention</string>
+    <string name="status_recovery_failed">Assistant recovery failed · open app</string>
+    <string name="status_respecting_manual">Active · respecting manual mode until Wi-Fi changes</string>
+    <string name="status_wifi_no_internet_keeping_manual">Wi-Fi has no validated internet · keeping manual airplane mode</string>
+    <string name="status_wifi_no_internet_cellular">Wi-Fi has no validated internet · cellular available</string>
+    <string name="status_wifi_airplane_on">On Wi-Fi · airplane mode on</string>
+    <string name="status_wifi_keeping_airplane">On Wi-Fi · keeping existing airplane mode</string>
+    <string name="status_waiting_wifi_keeping_manual">Waiting for Wi-Fi · keeping manual airplane mode</string>
+    <string name="status_waiting_wifi_cellular">Waiting for Wi-Fi · cellular available</string>
+    <string name="status_call_in_progress">Call in progress · waiting to enable airplane mode</string>
+    <string name="status_wifi_validated_switching_in">Wi-Fi internet validated · switching in %1$ds</string>
+    <string name="status_wifi_connected_switching_in">Wi-Fi connected · switching in %1$ds</string>
+    <string name="status_restoring_cellular_in">Restoring cellular in %1$ds</string>
+    <string name="status_switching_airplane_mode">Switching airplane mode…</string>
 </resources>
