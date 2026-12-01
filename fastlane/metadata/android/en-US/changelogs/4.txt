@@ -1,0 +1,4 @@
+- Wait for active phone or VoIP calls to finish before enabling airplane mode (no extra permissions required).
+- Keep the Quick Settings tile immediately synced after permission grant or assistant recovery.
+- Localize runtime and automation engine status messages.
+- Use Material You dynamic colors on Android 14+.
