@@ -1,0 +1,3 @@
+- Hold a short, bounded partial wake lock during countdowns and airplane-mode transitions so CPU sleep does not stall cellular restoration when leaving Wi-Fi with the screen off.
+- Automatically retry transient voice-assistant timeouts (up to 2 retries when restoring cellular, 1 when enabling airplane mode) instead of immediately pausing automation.
+- Log which phase timed out if an airplane-mode switch fails.
