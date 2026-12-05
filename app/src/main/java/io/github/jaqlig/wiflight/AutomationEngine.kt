@@ -71,6 +71,7 @@ class AutomationEngine(
     private var lastInCall: Boolean? = null
     private var started = false
     private var restored = false
+    private var failed = false
 
     private fun acquireWakeLock(timeoutMs: Long) {
         releaseWakeLock()
@@ -125,6 +126,7 @@ class AutomationEngine(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                failed = true
                 store.enabled(false)
                 report(strings.recoveryFailed)
                 store.log("Assistant recovery failed: ${e.message}")
@@ -171,7 +173,7 @@ class AutomationEngine(
     fun recheck() { schedule() }
 
     private fun schedule() {
-        if (!started || !restored || transition?.isActive == true) return
+        if (!started || !restored || failed || transition?.isActive == true) return
         timer?.cancel()
         timer = null
         releaseWakeLock()
@@ -249,6 +251,7 @@ class AutomationEngine(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
+                    failed = true
                     store.enabled(false)
                     store.status(strings.pausedActionFailed)
                     store.log("Action failed: ${e.message ?: e.javaClass.simpleName}")
