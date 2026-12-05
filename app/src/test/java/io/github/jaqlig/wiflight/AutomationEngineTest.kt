@@ -64,13 +64,16 @@ class AutomationEngineTest {
     ) : AirplaneModeController {
         val mutableBusy = MutableStateFlow(false)
         override val busy: StateFlow<Boolean> = mutableBusy.asStateFlow()
+        var permission = true
         var recoveryError: Exception? = null
         var setError: Exception? = null
+        var transientFailures = 0
         var recoveryNeeded = false
         val setCalls = mutableListOf<Boolean>()
+        var setAttempts = 0
         var onAfterSetEnabled: ((Boolean) -> Unit)? = null
 
-        override fun hasPermission() = true
+        override fun hasPermission() = permission
         override fun isEnabled() = airplane
         override fun needsRecovery() = recoveryNeeded
 
@@ -82,6 +85,11 @@ class AutomationEngineTest {
         override suspend fun setEnabled(enabled: Boolean) {
             mutableBusy.value = true
             try {
+                setAttempts++
+                if (transientFailures > 0) {
+                    transientFailures--
+                    throw IllegalStateException("Transient timeout")
+                }
                 setError?.let { throw it }
                 setCalls.add(enabled)
                 if (enabled) store.owned(true)
@@ -346,9 +354,12 @@ class AutomationEngineTest {
         runCurrent()
         advanceTimeBy(1_000)
         runCurrent()
+        advanceTimeBy(2_000)
+        runCurrent()
 
         assertFalse(store.state.value.enabled)
         assertTrue(failed)
+        assertEquals(2, controller.setAttempts)
 
         engine.stop()
     }
@@ -433,5 +444,104 @@ class AutomationEngineTest {
 
         engine.stop()
         assertFalse(calls.acquired)
+    }
+
+    private class FakeWakeLock : TransitionWakeLock {
+        var held = false
+        var acquireCount = 0
+        override fun acquire(timeoutMs: Long): AutoCloseable {
+            held = true
+            acquireCount++
+            return AutoCloseable { held = false }
+        }
+    }
+
+    @Test fun `transient disable failures retry and restore cellular while holding wake lock`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val store = FakeStore(FlightState(enabled = true, owned = true, disconnectDelay = 2))
+        val wifi = FakeWifi(WifiState(connected = false, validated = false))
+        val controller = FakeController(store, airplane = true).apply {
+            transientFailures = 2
+        }
+        val wakeLock = FakeWakeLock()
+        var failed = false
+
+        val engine = AutomationEngine(
+            store = store,
+            controller = controller,
+            wifi = wifi,
+            observeAirplaneMode = { AutoCloseable {} },
+            onFinished = {},
+            onFailure = { failed = true },
+            dispatcher = dispatcher,
+            wakeLock = wakeLock,
+        )
+
+        engine.start()
+        runCurrent()
+        assertTrue(wakeLock.held)
+        assertTrue(controller.isEnabled())
+
+        // Disconnect delay elapses -> attempt 1 fails, schedules 2s retry.
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertEquals(1, controller.setAttempts)
+        assertTrue(wakeLock.held)
+        assertTrue(controller.isEnabled())
+
+        // Retry 1 fails -> schedules 2s retry.
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertEquals(2, controller.setAttempts)
+        assertTrue(wakeLock.held)
+
+        // Retry 2 succeeds -> cellular restored, wake lock released, automation stays enabled.
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertEquals(3, controller.setAttempts)
+        assertFalse(controller.isEnabled())
+        assertFalse(store.state.value.owned)
+        assertTrue(store.state.value.enabled)
+        assertFalse(failed)
+        assertFalse(wakeLock.held)
+
+        engine.stop()
+    }
+
+    @Test fun `missing permission fails immediately without retrying and releases wake lock`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val store = FakeStore(FlightState(enabled = true, owned = true, disconnectDelay = 1))
+        val wifi = FakeWifi(WifiState(connected = false, validated = false))
+        val controller = FakeController(store, airplane = true).apply {
+            permission = false
+            setError = IllegalStateException("No permission")
+        }
+        val wakeLock = FakeWakeLock()
+        var failed = false
+
+        val engine = AutomationEngine(
+            store = store,
+            controller = controller,
+            wifi = wifi,
+            observeAirplaneMode = { AutoCloseable {} },
+            onFinished = {},
+            onFailure = { failed = true },
+            dispatcher = dispatcher,
+            wakeLock = wakeLock,
+        )
+
+        engine.start()
+        runCurrent()
+        assertTrue(wakeLock.held)
+
+        advanceTimeBy(1_000)
+        runCurrent()
+
+        assertEquals(1, controller.setAttempts)
+        assertFalse(store.state.value.enabled)
+        assertTrue(failed)
+        assertFalse(wakeLock.held)
+
+        engine.stop()
     }
 }

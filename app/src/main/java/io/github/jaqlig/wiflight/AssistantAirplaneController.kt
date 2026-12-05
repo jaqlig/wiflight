@@ -17,7 +17,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.util.UUID
 
@@ -79,14 +79,15 @@ class AssistantAirplaneController(
             putSecure("assistant", voiceComponent)
             putSecure("voice_interaction_service", voiceComponent)
 
-            val voice = withTimeout(8_000) { VoiceBridge.service.first { it != null }!! }
+            val voice = withTimeoutOrNull(8_000) { VoiceBridge.service.first { it != null } }
+                ?: error("Timed out waiting for voice assistant service to bind.")
             val token = UUID.randomUUID().toString()
             VoiceBridge.begin(token)
             voice.showSession(Bundle().apply {
                 putString("token", token)
                 putBoolean("enabled", enabled)
             }, 0)
-            withTimeout(8_000) {
+            val completed = withTimeoutOrNull(8_000) {
                 while (true) {
                     VoiceBridge.failure.value?.takeIf { it.first == token }?.let {
                         error(it.second)
@@ -94,6 +95,10 @@ class AssistantAirplaneController(
                     if (isEnabled() == enabled) break
                     delay(100)
                 }
+                true
+            } ?: false
+            check(completed) {
+                "Timed out waiting for Android to switch airplane mode ${if (enabled) "on" else "off"}."
             }
             if (!enabled) store.owned(false)
             store.log("Android reports airplane mode ${if (enabled) "on" else "off"}")

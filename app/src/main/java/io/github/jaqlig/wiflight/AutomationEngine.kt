@@ -28,6 +28,7 @@ class AutomationEngine(
     dispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
     private val callSource: CallSource = NoCallSource,
     private val strings: EngineStrings = DefaultEngineStrings,
+    private val wakeLock: TransitionWakeLock = NoWakeLock,
 ) {
     constructor(
         context: Context,
@@ -53,12 +54,14 @@ class AutomationEngine(
         onFailure = onFailure,
         callSource = (context.applicationContext as FlightApplication).calls,
         strings = AndroidEngineStrings(context),
+        wakeLock = PowerManagerWakeLock(context),
     )
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private var wifiLease: AutoCloseable? = null
     private var callLease: AutoCloseable? = null
     private var airplaneLease: AutoCloseable? = null
+    private var activeWakeLock: AutoCloseable? = null
     private var timer: Job? = null
     private var transition: Job? = null
     private var switching = false
@@ -68,6 +71,16 @@ class AutomationEngine(
     private var lastInCall: Boolean? = null
     private var started = false
     private var restored = false
+
+    private fun acquireWakeLock(timeoutMs: Long) {
+        releaseWakeLock()
+        activeWakeLock = runCatching { wakeLock.acquire(timeoutMs) }.getOrNull()
+    }
+
+    private fun releaseWakeLock() {
+        activeWakeLock?.let { runCatching { it.close() } }
+        activeWakeLock = null
+    }
 
     private fun onAirplaneModeChanged() {
         val actual = controller.isEnabled()
@@ -161,6 +174,7 @@ class AutomationEngine(
         if (!started || !restored || transition?.isActive == true) return
         timer?.cancel()
         timer = null
+        releaseWakeLock()
         val state = store.state.value
         val decision = decide(policyInput(state))
         if (decision == Decision.NONE) {
@@ -184,6 +198,8 @@ class AutomationEngine(
             return
         }
         val seconds = if (!state.enabled) 0 else if (decision == Decision.ENABLE) state.connectDelay else state.disconnectDelay
+        // Keep the CPU awake across the countdown and radio switch so Doze/sleep does not stall cellular restore.
+        acquireWakeLock(seconds * 1_000L + WAKE_LOCK_OVERHEAD_MS)
         report(if (decision == Decision.ENABLE) {
             if (state.requireValidatedInternet) strings.wifiValidatedSwitchingIn(seconds)
             else strings.wifiConnectedSwitchingIn(seconds)
@@ -198,13 +214,29 @@ class AutomationEngine(
             if (now != decision) { schedule(); return@launch }
             transition = scope.launch {
                 try {
-                    report(strings.switchingAirplaneMode)
-                    switching = true
-                    try {
-                        controller.setEnabled(now == Decision.ENABLE)
-                    } finally {
-                        previousAirplane = controller.isEnabled()
-                        switching = false
+                    val maxAttempts = if (now == Decision.DISABLE) DISABLE_MAX_ATTEMPTS else ENABLE_MAX_ATTEMPTS
+                    var attempt = 0
+                    while (true) {
+                        attempt++
+                        try {
+                            report(strings.switchingAirplaneMode)
+                            switching = true
+                            try {
+                                controller.setEnabled(now == Decision.ENABLE)
+                            } finally {
+                                previousAirplane = controller.isEnabled()
+                                switching = false
+                            }
+                            break
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            val canRetry = attempt < maxAttempts && controller.hasPermission()
+                            if (!canRetry) throw e
+                            store.log("Attempt $attempt failed (${e.message ?: e.javaClass.simpleName}); retrying in ${RETRY_DELAY_MS / 1_000}s")
+                            delay(RETRY_DELAY_MS)
+                            if (decide(policyInput(store.state.value)) != now) return@launch
+                        }
                     }
                     // If the device dropped Wi-Fi on enable, stop rather than enter a radio-toggle loop.
                     if (now == Decision.ENABLE) {
@@ -225,6 +257,7 @@ class AutomationEngine(
                     return@launch
                 } finally {
                     transition = null
+                    releaseWakeLock()
                 }
                 schedule()
             }
@@ -260,9 +293,17 @@ class AutomationEngine(
         timer = null
         transition = null
         switching = false
+        releaseWakeLock()
         callLease?.close()
         callLease = null
         wifiLease?.close()
         wifiLease = null
+    }
+
+    companion object {
+        private const val WAKE_LOCK_OVERHEAD_MS = 60_000L
+        private const val ENABLE_MAX_ATTEMPTS = 2
+        private const val DISABLE_MAX_ATTEMPTS = 3
+        private const val RETRY_DELAY_MS = 2_000L
     }
 }
