@@ -16,8 +16,7 @@ Requires Android 14 or newer. No ads, analytics, or internet permission.
 - Waits for active phone or VoIP calls to finish before enabling airplane mode.
 - Restores cellular after 3 seconds when Wi-Fi disconnects or loses internet access.
 - Internet validation is optional; both delays are adjustable from 1–30 seconds.
-- Automatically disables airplane mode only if WiFlight enabled it.
-- Respects manual airplane-mode changes until Wi-Fi next connects or disconnects. Optionally pauses automation instead.
+- Respects manual airplane-mode changes until Wi-Fi next connects or disconnects (or pauses automation instead). Pausing WiFlight leaves airplane mode as-is.
 - Runs as a foreground service. An optional status notification provides automation status and a Pause shortcut.
 - Includes a Quick Settings tile to toggle automation from the notification shade.
 - Optionally hides the airplane-mode status-bar icon using the same permission. This system setting persists after uninstalling.

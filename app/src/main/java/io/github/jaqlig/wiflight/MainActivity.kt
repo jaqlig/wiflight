@@ -67,8 +67,8 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         val app = application as FlightApplication
         val state = app.store.state.value
-        // Reopening after force-stop must resume active monitoring, owned cleanup, or assistant recovery.
-        if (monitoringMode(state.enabled, state.owned, app.controller.needsRecovery()) == MonitoringMode.FOREGROUND) {
+        // Reopening after force-stop must resume active monitoring or assistant recovery.
+        if (monitoringMode(state.enabled, app.controller.needsRecovery()) == MonitoringMode.FOREGROUND) {
             runCatching { AutomationRuntime.update(this) }.onFailure {
                 app.store.enabled(false)
                 app.store.status(getString(R.string.status_unable_to_resume))
@@ -193,7 +193,7 @@ private fun FlightScreen(app: FlightApplication, activity: MainActivity) {
         if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) startObserving()
         onDispose { lifecycle.removeObserver(observer); stopObserving() }
     }
-    LaunchedEffect(busy, shizuku.granting, state.owned) { refresh() }
+    LaunchedEffect(busy, shizuku.granting) { refresh() }
 
     fun command(enabled: Boolean) {
         error = null
@@ -256,9 +256,8 @@ private fun FlightScreen(app: FlightApplication, activity: MainActivity) {
                     Text(
                         stringResource(
                             when {
-                                state.owned && state.enabled && state.requireValidatedInternet -> R.string.ownership_restore_validated
-                                state.owned && state.enabled -> R.string.ownership_restore_disconnect
-                                state.owned -> R.string.ownership_paused_owned
+                                state.enabled && state.requireValidatedInternet -> R.string.ownership_restore_validated
+                                state.enabled -> R.string.ownership_restore_disconnect
                                 else -> R.string.ownership_manual
                             },
                         ),

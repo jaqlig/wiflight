@@ -11,7 +11,6 @@ import java.time.format.DateTimeFormatter
 interface FlightStateStore {
     val state: StateFlow<FlightState>
     fun enabled(value: Boolean)
-    fun owned(value: Boolean)
     fun status(value: String)
     fun log(message: String)
     fun manualOverride(wifiConnected: Boolean)
@@ -20,7 +19,7 @@ interface FlightStateStore {
 
 class FlightStore(context: Context) : FlightStateStore {
     private val defaultPaused = context.applicationContext.getString(R.string.status_paused)
-    // commit() is intentional: ownership and assistant recovery must reach disk before a radio change.
+    // commit() is intentional: enabled state and assistant recovery must reach disk before a radio change.
     internal val prefs = context.getSharedPreferences("flight", Context.MODE_PRIVATE)
     private val mutable = MutableStateFlow(read())
     override val state = mutable.asStateFlow()
@@ -35,7 +34,7 @@ class FlightStore(context: Context) : FlightStateStore {
 
     private fun read(): FlightState {
         return FlightState(
-            enabled = prefs.getBoolean("enabled", false), owned = prefs.getBoolean("owned", false),
+            enabled = prefs.getBoolean("enabled", false),
             connectDelay = prefs.getInt("connectDelay", 3).coerceIn(Timing.MIN_SECONDS, Timing.MAX_SECONDS),
             disconnectDelay = prefs.getInt("disconnectDelay", 3).coerceIn(Timing.MIN_SECONDS, Timing.MAX_SECONDS),
             status = prefs.getString("status", defaultPaused) ?: defaultPaused,
@@ -50,11 +49,6 @@ class FlightStore(context: Context) : FlightStateStore {
         if (mutable.value.enabled == value) return
         check(prefs.edit().putBoolean("enabled", value).putBoolean("manualOverride", false).commit())
         mutable.value = mutable.value.copy(enabled = value, manualOverride = false)
-    }
-    override fun owned(value: Boolean) {
-        if (mutable.value.owned == value) return
-        check(prefs.edit().putBoolean("owned", value).commit())
-        mutable.value = mutable.value.copy(owned = value)
     }
     fun requireValidatedInternet(value: Boolean) {
         if (mutable.value.requireValidatedInternet == value) return

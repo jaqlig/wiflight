@@ -2,7 +2,6 @@ package io.github.jaqlig.wiflight
 
 data class FlightState(
     val enabled: Boolean = false,
-    val owned: Boolean = false,
     val connectDelay: Int = 3,
     val disconnectDelay: Int = 3,
     val status: String = "Paused",

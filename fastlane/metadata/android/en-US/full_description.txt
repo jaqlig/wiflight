@@ -4,7 +4,7 @@ Requires Android 14 or newer and a one-time WRITE_SECURE_SETTINGS permission gra
 
 Features:
 - Enables airplane mode after a configurable delay (1–30 seconds, default 3 seconds) on Wi-Fi with optional internet validation.
-- Restores cellular automatically when Wi-Fi disconnects or loses internet validation, only if WiFlight enabled airplane mode.
+- Restores cellular automatically when Wi-Fi disconnects or loses internet validation.
 - Respects manual airplane-mode changes until the next Wi-Fi change, or optionally pauses automation instead.
 - Includes a Quick Settings tile to toggle automation from the notification shade.
 - Optional foreground status notification with a Pause shortcut.

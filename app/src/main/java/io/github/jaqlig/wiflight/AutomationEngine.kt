@@ -87,10 +87,7 @@ class AutomationEngine(
         val actual = controller.isEnabled()
         val changed = actual != previousAirplane
         previousAirplane = actual
-        if (!actual) store.owned(false)
         if (changed && !switching && !controller.busy.value && store.state.value.enabled) {
-            // Ownership is relinquished on explicit user intervention.
-            store.owned(false)
             if (store.state.value.pauseOnManualChange) {
                 store.enabled(false)
                 store.log("Manual airplane-mode change detected; automation paused")
@@ -118,7 +115,6 @@ class AutomationEngine(
         scope.launch {
             try {
                 controller.recover()
-                if (!controller.isEnabled()) store.owned(false)
                 val actual = controller.isEnabled()
                 previousAirplane = actual
                 restored = true
@@ -188,18 +184,18 @@ class AutomationEngine(
                 report(if (state.manualOverride && state.overrideWifiConnected == wifiState.connected) {
                     strings.respectingManual
                 } else if (wifiState.connected && state.requireValidatedInternet && !wifiState.validated) {
-                    if (controller.isEnabled()) strings.wifiNoInternetKeepingManual
-                    else strings.wifiNoInternetCellular
+                    strings.wifiNoInternetCellular
                 } else if (usableWifi && !controller.isEnabled() && callSource.inCall.value) {
                     strings.callInProgress
                 } else if (wifiState.connected) {
-                    if (state.owned) strings.wifiAirplaneOn else strings.wifiKeepingAirplane
-                } else if (controller.isEnabled()) strings.waitingWifiKeepingManual
-                else strings.waitingWifiCellular)
+                    strings.wifiAirplaneOn
+                } else {
+                    strings.waitingWifiCellular
+                })
             }
             return
         }
-        val seconds = if (!state.enabled) 0 else if (decision == Decision.ENABLE) state.connectDelay else state.disconnectDelay
+        val seconds = if (decision == Decision.ENABLE) state.connectDelay else state.disconnectDelay
         // Keep the CPU awake across the countdown and radio switch so Doze/sleep does not stall cellular restore.
         acquireWakeLock(seconds * 1_000L + WAKE_LOCK_OVERHEAD_MS)
         report(if (decision == Decision.ENABLE) {
@@ -240,12 +236,19 @@ class AutomationEngine(
                             if (decide(policyInput(store.state.value)) != now) return@launch
                         }
                     }
-                    // If the device dropped Wi-Fi on enable, stop rather than enter a radio-toggle loop.
+                    // If the device dropped Wi-Fi on enable, restore cellular and stop rather than enter a radio-toggle loop.
                     if (now == Decision.ENABLE) {
                         delay(1_000)
                         if (!wifi.state.value.connected) {
                             store.enabled(false)
                             store.log("Wi-Fi dropped during enable; stopping automation and restoring cellular")
+                            switching = true
+                            try {
+                                controller.setEnabled(false)
+                            } finally {
+                                previousAirplane = controller.isEnabled()
+                                switching = false
+                            }
                         }
                     }
                 } catch (e: CancellationException) {
@@ -268,7 +271,7 @@ class AutomationEngine(
     }
 
     private fun policyInput(state: FlightState) = PolicyInput(
-        state.enabled, wifi.state.value.connected, controller.isEnabled(), state.owned,
+        state.enabled, wifi.state.value.connected, controller.isEnabled(),
         manualOverrideWifi = if (state.manualOverride) state.overrideWifiConnected else null,
         requireValidatedInternet = state.requireValidatedInternet,
         wifiValidated = wifi.state.value.validated,

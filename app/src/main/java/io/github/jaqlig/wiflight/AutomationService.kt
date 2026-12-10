@@ -52,7 +52,7 @@ class AutomationService : Service() {
             )
             engine!!.start()
         } else engine!!.recheck()
-        return if (store.state.value.enabled || store.state.value.owned) START_STICKY else START_NOT_STICKY
+        return if (store.state.value.enabled) START_STICKY else START_NOT_STICKY
     }
 
     private fun updateNotification(message: String) {

@@ -23,10 +23,9 @@
     <string name="label_internet_not_validated">Internet: not validated</string>
     <string name="label_airplane_on">Airplane mode: on</string>
     <string name="label_airplane_off">Airplane mode: off</string>
-    <string name="ownership_restore_validated">App will restore cellular if Wi-Fi disconnects or loses internet validation.</string>
-    <string name="ownership_restore_disconnect">App will restore cellular when Wi-Fi disconnects.</string>
-    <string name="ownership_paused_owned">Airplane mode was enabled by this app. Use Disable to restore cellular.</string>
-    <string name="ownership_manual">Manual airplane mode is left under your control.</string>
+    <string name="ownership_restore_validated">Restores cellular when Wi-Fi disconnects or loses internet validation.</string>
+    <string name="ownership_restore_disconnect">Restores cellular when Wi-Fi disconnects.</string>
+    <string name="ownership_manual">Automation is paused; airplane mode is left as-is.</string>
 
     <!-- Recovery section -->
     <string name="section_recovery">Restore your assistant</string>
@@ -122,11 +121,8 @@
     <string name="status_recovery_needs_attention">Assistant recovery needs attention</string>
     <string name="status_recovery_failed">Assistant recovery failed · open app</string>
     <string name="status_respecting_manual">Active · respecting manual mode until Wi-Fi changes</string>
-    <string name="status_wifi_no_internet_keeping_manual">Wi-Fi has no validated internet · keeping manual airplane mode</string>
     <string name="status_wifi_no_internet_cellular">Wi-Fi has no validated internet · cellular available</string>
     <string name="status_wifi_airplane_on">On Wi-Fi · airplane mode on</string>
-    <string name="status_wifi_keeping_airplane">On Wi-Fi · keeping existing airplane mode</string>
-    <string name="status_waiting_wifi_keeping_manual">Waiting for Wi-Fi · keeping manual airplane mode</string>
     <string name="status_waiting_wifi_cellular">Waiting for Wi-Fi · cellular available</string>
     <string name="status_call_in_progress">Call in progress · waiting to enable airplane mode</string>
     <string name="status_wifi_validated_switching_in">Wi-Fi internet validated · switching in %1$ds</string>

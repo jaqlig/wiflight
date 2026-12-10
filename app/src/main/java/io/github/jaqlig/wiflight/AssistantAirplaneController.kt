@@ -58,7 +58,6 @@ class AssistantAirplaneController(
         try {
             restoreAssistant()
             if (isEnabled() == enabled) {
-                if (!enabled) store.owned(false)
                 return@withLock
             }
             check(context.packageManager.resolveActivity(
@@ -73,8 +72,6 @@ class AssistantAirplaneController(
             check(savedJournal) {
                 "Could not save assistant recovery record."
             }
-            // Claim ownership before requesting enable: a process death must not strand cellular off.
-            if (enabled) store.owned(true)
             store.log("Requesting airplane mode ${if (enabled) "on" else "off"}")
             putSecure("assistant", voiceComponent)
             putSecure("voice_interaction_service", voiceComponent)
@@ -100,7 +97,6 @@ class AssistantAirplaneController(
             check(completed) {
                 "Timed out waiting for Android to switch airplane mode ${if (enabled) "on" else "off"}."
             }
-            if (!enabled) store.owned(false)
             store.log("Android reports airplane mode ${if (enabled) "on" else "off"}")
         } finally {
             withContext(NonCancellable) {
@@ -108,7 +104,6 @@ class AssistantAirplaneController(
                 try {
                     restoreAssistant()
                 } finally {
-                    if (!isEnabled()) store.owned(false)
                     active.value = false
                 }
             }

@@ -12,7 +12,7 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AutomationSettingsTest {
-    @Test fun `status and ownership updates do not restart a pending wifi timer`() = runTest {
+    @Test fun `status and unrelated setting updates do not restart a pending wifi timer`() = runTest {
         val initial = FlightState(enabled = true)
         val state = MutableStateFlow(initial)
         val decisions = mutableListOf<FlightState>()
@@ -21,7 +21,6 @@ class AutomationSettingsTest {
                 .collect { decisions.add(it) }
         }
         state.value = state.value.copy(status = "Restoring cellular in 3s")
-        state.value = state.value.copy(owned = true)
         state.value = state.value.copy(pauseOnManualChange = true)
         assertEquals(listOf(initial), decisions)
     }
