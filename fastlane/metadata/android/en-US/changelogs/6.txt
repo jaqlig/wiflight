@@ -1,0 +1,3 @@
+- Removed airplane-mode ownership tracking: while automation is enabled, leaving Wi-Fi now always restores cellular even after an earlier manual airplane-mode toggle.
+- Manual airplane-mode changes are still respected until Wi-Fi next connects or disconnects (or pause automation if configured).
+- Pausing WiFlight now leaves airplane mode as-is without toggling your radio.
