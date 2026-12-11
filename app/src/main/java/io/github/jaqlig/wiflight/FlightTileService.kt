@@ -28,14 +28,7 @@ class FlightTileService : TileService() {
             startActivityAndCollapse(open)
             return
         }
-        val target = !state.enabled
-        app.store.enabled(target)
-        app.store.log(if (target) "Automation enabled from Quick Settings" else "Automation paused from Quick Settings")
-        runCatching { AutomationRuntime.update(this) }.onFailure {
-            app.store.enabled(false)
-            app.store.status(getString(R.string.status_unable_to_start))
-            app.store.log("Quick Settings toggle failed: ${it.message}")
-        }
+        AutomationRuntime.setEnabled(this, !state.enabled, source = "Quick Settings")
         renderTile()
     }
 

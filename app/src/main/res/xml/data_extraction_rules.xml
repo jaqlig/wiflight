@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
-    <!-- Ownership and assistant recovery belong to this device and installation. -->
+    <!-- App state and assistant recovery belong to this device and installation. -->
     <cloud-backup>
         <exclude domain="root" path="." />
         <exclude domain="file" path="." />

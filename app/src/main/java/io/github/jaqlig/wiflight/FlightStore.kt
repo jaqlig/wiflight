@@ -1,12 +1,30 @@
 package io.github.jaqlig.wiflight
 
 import android.content.Context
+import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
-import java.time.LocalTime
+import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+
+data class FlightState(
+    val enabled: Boolean = false,
+    val connectDelay: Int = 3,
+    val disconnectDelay: Int = 3,
+    val status: String = "Paused",
+    val pauseOnManualChange: Boolean = false,
+    val manualOverride: Boolean = false,
+    val overrideWifiConnected: Boolean = false,
+    val requireValidatedInternet: Boolean = true,
+)
+
+/** Compare only values that can change a scheduled radio decision, without allocating tuples. */
+internal fun FlightState.hasSameAutomationSettings(other: FlightState): Boolean =
+    enabled == other.enabled && connectDelay == other.connectDelay && disconnectDelay == other.disconnectDelay &&
+        manualOverride == other.manualOverride && overrideWifiConnected == other.overrideWifiConnected &&
+        requireValidatedInternet == other.requireValidatedInternet
 
 interface FlightStateStore {
     val state: StateFlow<FlightState>
@@ -25,50 +43,57 @@ class FlightStore(context: Context) : FlightStateStore {
     override val state = mutable.asStateFlow()
     private val mutableLogs = MutableStateFlow(readLogs())
     val logs = mutableLogs.asStateFlow()
-    private val logTimeFormat = DateTimeFormatter.ofPattern("HH:mm:ss")
+    private val logTimeFormat = DateTimeFormatter.ofPattern("dd MMM HH:mm:ss")
 
     private fun readLogs(): List<String> = runCatching {
         val array = JSONArray(prefs.getString("logs", "[]"))
         List(minOf(array.length(), LOG_LIMIT)) { array.getString(it) }
     }.getOrDefault(emptyList())
 
-    private fun read(): FlightState {
-        return FlightState(
-            enabled = prefs.getBoolean("enabled", false),
-            connectDelay = prefs.getInt("connectDelay", 3).coerceIn(Timing.MIN_SECONDS, Timing.MAX_SECONDS),
-            disconnectDelay = prefs.getInt("disconnectDelay", 3).coerceIn(Timing.MIN_SECONDS, Timing.MAX_SECONDS),
-            status = prefs.getString("status", defaultPaused) ?: defaultPaused,
-            pauseOnManualChange = prefs.getBoolean("pauseOnManualChange", false),
-            manualOverride = prefs.getBoolean("manualOverride", false),
-            overrideWifiConnected = prefs.getBoolean("overrideWifiConnected", false),
-            requireValidatedInternet = prefs.getBoolean("requireValidatedInternet", true),
-        )
+    private fun read(): FlightState = FlightState(
+        enabled = prefs.getBoolean("enabled", false),
+        connectDelay = prefs.getInt("connectDelay", 3).coerceIn(Timing.MIN_SECONDS, Timing.MAX_SECONDS),
+        disconnectDelay = prefs.getInt("disconnectDelay", 3).coerceIn(Timing.MIN_SECONDS, Timing.MAX_SECONDS),
+        status = prefs.getString("status", defaultPaused) ?: defaultPaused,
+        pauseOnManualChange = prefs.getBoolean("pauseOnManualChange", false),
+        manualOverride = prefs.getBoolean("manualOverride", false),
+        overrideWifiConnected = prefs.getBoolean("overrideWifiConnected", false),
+        requireValidatedInternet = prefs.getBoolean("requireValidatedInternet", true),
+    )
+
+    private inline fun update(
+        commit: Boolean = false,
+        pref: SharedPreferences.Editor.() -> Unit,
+        transform: FlightState.() -> FlightState,
+    ) {
+        val next = mutable.value.transform()
+        if (next == mutable.value) return
+        val editor = prefs.edit().apply(pref)
+        if (commit) check(editor.commit()) else editor.apply()
+        mutable.value = next
     }
 
     override fun enabled(value: Boolean) {
         if (mutable.value.enabled == value) return
-        check(prefs.edit().putBoolean("enabled", value).putBoolean("manualOverride", false).commit())
-        mutable.value = mutable.value.copy(enabled = value, manualOverride = false)
+        update(true, { putBoolean("enabled", value).putBoolean("manualOverride", false) }) {
+            copy(enabled = value, manualOverride = false)
+        }
     }
-    fun requireValidatedInternet(value: Boolean) {
-        if (mutable.value.requireValidatedInternet == value) return
-        prefs.edit().putBoolean("requireValidatedInternet", value).apply()
-        mutable.value = mutable.value.copy(requireValidatedInternet = value)
-    }
+
+    fun requireValidatedInternet(value: Boolean) =
+        update(pref = { putBoolean("requireValidatedInternet", value) }) { copy(requireValidatedInternet = value) }
+
     fun delays(connect: Int, disconnect: Int) {
-        val connectSeconds = connect.coerceIn(Timing.MIN_SECONDS, Timing.MAX_SECONDS)
-        val disconnectSeconds = disconnect.coerceIn(Timing.MIN_SECONDS, Timing.MAX_SECONDS)
-        if (mutable.value.connectDelay == connectSeconds && mutable.value.disconnectDelay == disconnectSeconds) return
-        prefs.edit().putInt("connectDelay", connectSeconds).putInt("disconnectDelay", disconnectSeconds).apply()
-        mutable.value = mutable.value.copy(connectDelay = connectSeconds, disconnectDelay = disconnectSeconds)
+        val c = connect.coerceIn(Timing.MIN_SECONDS, Timing.MAX_SECONDS)
+        val d = disconnect.coerceIn(Timing.MIN_SECONDS, Timing.MAX_SECONDS)
+        update(pref = { putInt("connectDelay", c).putInt("disconnectDelay", d) }) { copy(connectDelay = c, disconnectDelay = d) }
     }
-    override fun status(value: String) {
-        if (mutable.value.status == value) return
-        prefs.edit().putString("status", value).apply()
-        mutable.value = mutable.value.copy(status = value)
-    }
+
+    override fun status(value: String) =
+        update(pref = { putString("status", value) }) { copy(status = value) }
+
     override fun log(message: String) {
-        val time = LocalTime.now().format(logTimeFormat)
+        val time = LocalDateTime.now().format(logTimeFormat)
         val previous = mutableLogs.value
         val logs = buildList(minOf(previous.size + 1, LOG_LIMIT)) {
             add("$time  $message")
@@ -77,23 +102,22 @@ class FlightStore(context: Context) : FlightStateStore {
         prefs.edit().putString("logs", JSONArray(logs).toString()).apply()
         mutableLogs.value = logs
     }
+
     fun clearLog() {
         prefs.edit().remove("logs").apply()
         mutableLogs.value = emptyList()
     }
-    fun pauseOnManualChange(value: Boolean) {
-        if (mutable.value.pauseOnManualChange == value) return
-        prefs.edit().putBoolean("pauseOnManualChange", value).apply()
-        mutable.value = mutable.value.copy(pauseOnManualChange = value)
-    }
-    override fun manualOverride(wifiConnected: Boolean) {
-        prefs.edit().putBoolean("manualOverride", true).putBoolean("overrideWifiConnected", wifiConnected).apply()
-        mutable.value = mutable.value.copy(manualOverride = true, overrideWifiConnected = wifiConnected)
-    }
-    override fun clearManualOverride() {
-        if (!mutable.value.manualOverride) return
-        prefs.edit().putBoolean("manualOverride", false).apply()
-        mutable.value = mutable.value.copy(manualOverride = false)
-    }
+
+    fun pauseOnManualChange(value: Boolean) =
+        update(pref = { putBoolean("pauseOnManualChange", value) }) { copy(pauseOnManualChange = value) }
+
+    override fun manualOverride(wifiConnected: Boolean) =
+        update(pref = { putBoolean("manualOverride", true).putBoolean("overrideWifiConnected", wifiConnected) }) {
+            copy(manualOverride = true, overrideWifiConnected = wifiConnected)
+        }
+
+    override fun clearManualOverride() =
+        update(pref = { putBoolean("manualOverride", false) }) { copy(manualOverride = false) }
+
     companion object { private const val LOG_LIMIT = 80 }
 }

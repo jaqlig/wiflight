@@ -23,9 +23,9 @@
     <string name="label_internet_not_validated">Internet: not validated</string>
     <string name="label_airplane_on">Airplane mode: on</string>
     <string name="label_airplane_off">Airplane mode: off</string>
-    <string name="ownership_restore_validated">Restores cellular when Wi-Fi disconnects or loses internet validation.</string>
-    <string name="ownership_restore_disconnect">Restores cellular when Wi-Fi disconnects.</string>
-    <string name="ownership_manual">Automation is paused; airplane mode is left as-is.</string>
+    <string name="hint_restore_validated">Restores cellular when Wi-Fi disconnects or loses internet validation.</string>
+    <string name="hint_restore_disconnect">Restores cellular when Wi-Fi disconnects.</string>
+    <string name="hint_paused">Automation is paused; airplane mode is left as-is.</string>
 
     <!-- Recovery section -->
     <string name="section_recovery">Restore your assistant</string>

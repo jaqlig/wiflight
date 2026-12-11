@@ -134,6 +134,9 @@ class AssistantAirplaneController(
                     putSecure(key, saved(key))
                 }
             }
+            if (!sameComponent(saved("voice_interaction_service"), voiceComponent)) {
+                VoiceBridge.service.value = null
+            }
         }
         val cleared = withContext(Dispatchers.IO) {
             store.prefs.edit().remove(JOURNAL).commit()

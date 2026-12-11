@@ -1,9 +1,6 @@
 package io.github.jaqlig.wiflight
 
 import android.content.Context
-import android.database.ContentObserver
-import android.os.Handler
-import android.os.Looper
 import android.provider.Settings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -27,7 +24,7 @@ class AutomationEngine(
     private val onFailure: () -> Unit,
     dispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
     private val callSource: CallSource = NoCallSource,
-    private val strings: EngineStrings = DefaultEngineStrings,
+    private val strings: EngineStrings = EngineStrings.Default,
     private val wakeLock: TransitionWakeLock = NoWakeLock,
 ) {
     constructor(
@@ -40,20 +37,13 @@ class AutomationEngine(
         controller = (context.applicationContext as FlightApplication).controller,
         wifi = (context.applicationContext as FlightApplication).wifi,
         observeAirplaneMode = { onChange ->
-            val resolver = context.applicationContext.contentResolver
-            val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
-                override fun onChange(selfChange: Boolean) = onChange()
-            }
-            resolver.registerContentObserver(
-                Settings.Global.getUriFor(Settings.Global.AIRPLANE_MODE_ON), false, observer,
-            )
-            AutoCloseable { resolver.unregisterContentObserver(observer) }
+            observeSetting(context, Settings.Global.getUriFor(Settings.Global.AIRPLANE_MODE_ON), onChange)
         },
         onStatus = onStatus,
         onFinished = onFinished,
         onFailure = onFailure,
         callSource = (context.applicationContext as FlightApplication).calls,
-        strings = AndroidEngineStrings(context),
+        strings = EngineStrings.from(context),
         wakeLock = PowerManagerWakeLock(context),
     )
 
@@ -115,8 +105,7 @@ class AutomationEngine(
         scope.launch {
             try {
                 controller.recover()
-                val actual = controller.isEnabled()
-                previousAirplane = actual
+                previousAirplane = controller.isEnabled()
                 restored = true
                 schedule()
             } catch (e: CancellationException) {
@@ -176,97 +165,90 @@ class AutomationEngine(
         val state = store.state.value
         val decision = decide(policyInput(state))
         if (decision == Decision.NONE) {
-            if (!state.enabled) {
-                finishPaused()
-            } else {
-                val wifiState = wifi.state.value
-                val usableWifi = wifiState.connected && (!state.requireValidatedInternet || wifiState.validated)
-                report(if (state.manualOverride && state.overrideWifiConnected == wifiState.connected) {
-                    strings.respectingManual
-                } else if (wifiState.connected && state.requireValidatedInternet && !wifiState.validated) {
-                    strings.wifiNoInternetCellular
-                } else if (usableWifi && !controller.isEnabled() && callSource.inCall.value) {
-                    strings.callInProgress
-                } else if (wifiState.connected) {
-                    strings.wifiAirplaneOn
-                } else {
-                    strings.waitingWifiCellular
-                })
-            }
+            if (!state.enabled) finishPaused() else report(idleStatus(state))
             return
         }
         val seconds = if (decision == Decision.ENABLE) state.connectDelay else state.disconnectDelay
         // Keep the CPU awake across the countdown and radio switch so Doze/sleep does not stall cellular restore.
         acquireWakeLock(seconds * 1_000L + WAKE_LOCK_OVERHEAD_MS)
-        report(if (decision == Decision.ENABLE) {
-            if (state.requireValidatedInternet) strings.wifiValidatedSwitchingIn(seconds)
-            else strings.wifiConnectedSwitchingIn(seconds)
-        } else {
-            strings.restoringCellularIn(seconds)
+        report(when {
+            decision == Decision.DISABLE -> strings.restoringCellularIn(seconds)
+            state.requireValidatedInternet -> strings.wifiValidatedSwitchingIn(seconds)
+            else -> strings.wifiConnectedSwitchingIn(seconds)
         })
         timer = scope.launch {
             delay(seconds * 1_000L)
             // Re-evaluate against current facts rather than running a stale timer's command.
-            val current = store.state.value
-            val now = decide(policyInput(current))
+            val now = decide(policyInput(store.state.value))
             if (now != decision) { schedule(); return@launch }
-            transition = scope.launch {
+            transition = scope.launch { executeTransition(now) }
+        }
+    }
+
+    private suspend fun executeTransition(now: Decision) {
+        try {
+            val maxAttempts = if (now == Decision.DISABLE) DISABLE_MAX_ATTEMPTS else ENABLE_MAX_ATTEMPTS
+            var attempt = 0
+            while (true) {
+                attempt++
                 try {
-                    val maxAttempts = if (now == Decision.DISABLE) DISABLE_MAX_ATTEMPTS else ENABLE_MAX_ATTEMPTS
-                    var attempt = 0
-                    while (true) {
-                        attempt++
-                        try {
-                            report(strings.switchingAirplaneMode)
-                            switching = true
-                            try {
-                                controller.setEnabled(now == Decision.ENABLE)
-                            } finally {
-                                previousAirplane = controller.isEnabled()
-                                switching = false
-                            }
-                            break
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            val canRetry = attempt < maxAttempts && controller.hasPermission()
-                            if (!canRetry) throw e
-                            store.log("Attempt $attempt failed (${e.message ?: e.javaClass.simpleName}); retrying in ${RETRY_DELAY_MS / 1_000}s")
-                            delay(RETRY_DELAY_MS)
-                            if (decide(policyInput(store.state.value)) != now) return@launch
-                        }
-                    }
-                    // If the device dropped Wi-Fi on enable, restore cellular and stop rather than enter a radio-toggle loop.
-                    if (now == Decision.ENABLE) {
-                        delay(1_000)
-                        if (!wifi.state.value.connected) {
-                            store.enabled(false)
-                            store.log("Wi-Fi dropped during enable; stopping automation and restoring cellular")
-                            switching = true
-                            try {
-                                controller.setEnabled(false)
-                            } finally {
-                                previousAirplane = controller.isEnabled()
-                                switching = false
-                            }
-                        }
-                    }
+                    report(strings.switchingAirplaneMode)
+                    applyRadioChange(now == Decision.ENABLE)
+                    break
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    failed = true
-                    store.enabled(false)
-                    store.status(strings.pausedActionFailed)
-                    store.log("Action failed: ${e.message ?: e.javaClass.simpleName}")
-                    // Do not retry a failing privileged operation indefinitely.
-                    onFailure()
-                    return@launch
-                } finally {
-                    transition = null
-                    releaseWakeLock()
+                    if (attempt >= maxAttempts || !controller.hasPermission()) throw e
+                    store.log("Attempt $attempt failed (${e.message ?: e.javaClass.simpleName}); retrying in ${RETRY_DELAY_MS / 1_000}s")
+                    delay(RETRY_DELAY_MS)
+                    if (decide(policyInput(store.state.value)) != now) return
                 }
-                schedule()
             }
+            // If the device dropped Wi-Fi on enable, restore cellular and stop rather than enter a radio-toggle loop.
+            if (now == Decision.ENABLE) {
+                delay(1_000)
+                if (!wifi.state.value.connected) {
+                    store.enabled(false)
+                    store.log("Wi-Fi dropped during enable; stopping automation and restoring cellular")
+                    applyRadioChange(false)
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            failed = true
+            store.enabled(false)
+            store.status(strings.pausedActionFailed)
+            store.log("Action failed: ${e.message ?: e.javaClass.simpleName}")
+            // Do not retry a failing privileged operation indefinitely.
+            onFailure()
+            return
+        } finally {
+            transition = null
+            releaseWakeLock()
+        }
+        schedule()
+    }
+
+    private suspend fun applyRadioChange(enable: Boolean) {
+        switching = true
+        try {
+            controller.setEnabled(enable)
+        } finally {
+            previousAirplane = controller.isEnabled()
+            switching = false
+        }
+    }
+
+    private fun idleStatus(state: FlightState): String {
+        val wifiState = wifi.state.value
+        val usableWifi = wifiState.connected && (!state.requireValidatedInternet || wifiState.validated)
+        return when {
+            state.manualOverride && state.overrideWifiConnected == wifiState.connected -> strings.respectingManual
+            wifiState.connected && state.requireValidatedInternet && !wifiState.validated -> strings.wifiNoInternetCellular
+            usableWifi && !controller.isEnabled() && callSource.inCall.value -> strings.callInProgress
+            wifiState.connected -> strings.wifiAirplaneOn
+            else -> strings.waitingWifiCellular
         }
     }
 

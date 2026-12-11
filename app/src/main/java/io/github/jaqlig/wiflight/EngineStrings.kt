@@ -2,57 +2,43 @@ package io.github.jaqlig.wiflight
 
 import android.content.Context
 
-interface EngineStrings {
-    val paused: String
-    val pausedAfterManualChange: String
-    val pausedActionFailed: String
-    val pausedRecoverAssistant: String
-    val recoveryFailed: String
-    val respectingManual: String
-    val wifiNoInternetCellular: String
-    val wifiAirplaneOn: String
-    val waitingWifiCellular: String
-    val callInProgress: String
-    val switchingAirplaneMode: String
-    fun wifiValidatedSwitchingIn(seconds: Int): String
-    fun wifiConnectedSwitchingIn(seconds: Int): String
-    fun restoringCellularIn(seconds: Int): String
-}
+data class EngineStrings(
+    val paused: String = "Paused",
+    val pausedAfterManualChange: String = "Paused after manual change",
+    val pausedActionFailed: String = "Paused · action failed",
+    val pausedRecoverAssistant: String = "Paused · open app to recover assistant",
+    val recoveryFailed: String = "Assistant recovery failed · open app",
+    val respectingManual: String = "Active · respecting manual mode until Wi-Fi changes",
+    val wifiNoInternetCellular: String = "Wi-Fi has no validated internet · cellular available",
+    val wifiAirplaneOn: String = "On Wi-Fi · airplane mode on",
+    val waitingWifiCellular: String = "Waiting for Wi-Fi · cellular available",
+    val callInProgress: String = "Call in progress · waiting to enable airplane mode",
+    val switchingAirplaneMode: String = "Switching airplane mode…",
+    val wifiValidatedSwitchingIn: (Int) -> String = { "Wi-Fi internet validated · switching in ${it}s" },
+    val wifiConnectedSwitchingIn: (Int) -> String = { "Wi-Fi connected · switching in ${it}s" },
+    val restoringCellularIn: (Int) -> String = { "Restoring cellular in ${it}s" },
+) {
+    companion object {
+        val Default = EngineStrings()
 
-object DefaultEngineStrings : EngineStrings {
-    override val paused = "Paused"
-    override val pausedAfterManualChange = "Paused after manual change"
-    override val pausedActionFailed = "Paused · action failed"
-    override val pausedRecoverAssistant = "Paused · open app to recover assistant"
-    override val recoveryFailed = "Assistant recovery failed · open app"
-    override val respectingManual = "Active · respecting manual mode until Wi-Fi changes"
-    override val wifiNoInternetCellular = "Wi-Fi has no validated internet · cellular available"
-    override val wifiAirplaneOn = "On Wi-Fi · airplane mode on"
-    override val waitingWifiCellular = "Waiting for Wi-Fi · cellular available"
-    override val callInProgress = "Call in progress · waiting to enable airplane mode"
-    override val switchingAirplaneMode = "Switching airplane mode…"
-    override fun wifiValidatedSwitchingIn(seconds: Int) = "Wi-Fi internet validated · switching in ${seconds}s"
-    override fun wifiConnectedSwitchingIn(seconds: Int) = "Wi-Fi connected · switching in ${seconds}s"
-    override fun restoringCellularIn(seconds: Int) = "Restoring cellular in ${seconds}s"
-}
-
-class AndroidEngineStrings(context: Context) : EngineStrings {
-    private val appContext = context.applicationContext
-    override val paused get() = appContext.getString(R.string.status_paused)
-    override val pausedAfterManualChange get() = appContext.getString(R.string.status_paused_manual)
-    override val pausedActionFailed get() = appContext.getString(R.string.status_paused_action_failed)
-    override val pausedRecoverAssistant get() = appContext.getString(R.string.status_paused_recover_assistant)
-    override val recoveryFailed get() = appContext.getString(R.string.status_recovery_failed)
-    override val respectingManual get() = appContext.getString(R.string.status_respecting_manual)
-    override val wifiNoInternetCellular get() = appContext.getString(R.string.status_wifi_no_internet_cellular)
-    override val wifiAirplaneOn get() = appContext.getString(R.string.status_wifi_airplane_on)
-    override val waitingWifiCellular get() = appContext.getString(R.string.status_waiting_wifi_cellular)
-    override val callInProgress get() = appContext.getString(R.string.status_call_in_progress)
-    override val switchingAirplaneMode get() = appContext.getString(R.string.status_switching_airplane_mode)
-    override fun wifiValidatedSwitchingIn(seconds: Int) =
-        appContext.getString(R.string.status_wifi_validated_switching_in, seconds)
-    override fun wifiConnectedSwitchingIn(seconds: Int) =
-        appContext.getString(R.string.status_wifi_connected_switching_in, seconds)
-    override fun restoringCellularIn(seconds: Int) =
-        appContext.getString(R.string.status_restoring_cellular_in, seconds)
+        fun from(context: Context): EngineStrings {
+            val app = context.applicationContext
+            return EngineStrings(
+                paused = app.getString(R.string.status_paused),
+                pausedAfterManualChange = app.getString(R.string.status_paused_manual),
+                pausedActionFailed = app.getString(R.string.status_paused_action_failed),
+                pausedRecoverAssistant = app.getString(R.string.status_paused_recover_assistant),
+                recoveryFailed = app.getString(R.string.status_recovery_failed),
+                respectingManual = app.getString(R.string.status_respecting_manual),
+                wifiNoInternetCellular = app.getString(R.string.status_wifi_no_internet_cellular),
+                wifiAirplaneOn = app.getString(R.string.status_wifi_airplane_on),
+                waitingWifiCellular = app.getString(R.string.status_waiting_wifi_cellular),
+                callInProgress = app.getString(R.string.status_call_in_progress),
+                switchingAirplaneMode = app.getString(R.string.status_switching_airplane_mode),
+                wifiValidatedSwitchingIn = { app.getString(R.string.status_wifi_validated_switching_in, it) },
+                wifiConnectedSwitchingIn = { app.getString(R.string.status_wifi_connected_switching_in, it) },
+                restoringCellularIn = { app.getString(R.string.status_restoring_cellular_in, it) },
+            )
+        }
+    }
 }
